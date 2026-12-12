@@ -7,7 +7,7 @@ use crate::gorunum::{
 };
 use crate::sistem::{self, Komut};
 use crate::zeka::{self, Saglayici};
-use crate::{Ai, Arka, Ayar, Etki, M, TUMU, Tus, U};
+use crate::{Ai, Arka, Ayar, Etki, KatIslem, M, TUMU, Tus, U};
 use futures::StreamExt as _;
 use gpui_kit::component::{
     Theme,
@@ -15,6 +15,7 @@ use gpui_kit::component::{
         Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MoveLeft, MoveRight, MoveUp, Textarea,
         TextareaState,
     },
+    menu::{ContextMenuExt, PopupMenuItem},
     switch::Switch,
 };
 use gpui_kit::prelude::FluentBuilder as _;
@@ -34,6 +35,8 @@ struct Sekme(usize);
 pub enum Olay {
     Taslak(String),
     Odak,
+    /// Yazma satırına odaklan ve emoji seçicisini aç.
+    Palet,
     Serit(bool),
     /// Ayarlardaki anahtar alanını (geri alma geçmişiyle) boşalt.
     AnahtarTemizle,
@@ -98,6 +101,7 @@ impl Durum {
                 Etki::Kopya(s) => cx.write_to_clipboard(ClipboardItem::new_string(s)),
                 Etki::Ac(u) => cx.open_url(&u),
                 Etki::Odak => cx.emit(Olay::Odak),
+                Etki::Palet => cx.emit(Olay::Palet),
                 Etki::Taslak(s) => cx.emit(Olay::Taslak(s)),
                 Etki::Serit(b) => cx.emit(Olay::Serit(b)),
                 Etki::AnahtarTemizle => cx.emit(Olay::AnahtarTemizle),
@@ -457,6 +461,10 @@ impl Pencere {
         ab.push(cx.subscribe_in(&durum, window, |bu, _, o: &Olay, window, cx| match o {
             Olay::Taslak(s) => bu.taslak_yaz(s, window, cx),
             Olay::Odak => bu.odaklan(window, cx),
+            Olay::Palet => {
+                bu.odaklan(window, cx);
+                window.show_character_palette();
+            }
             Olay::Serit(b) if *b != bu.serit => bu.serit_gec(*b, window, cx),
             Olay::Serit(_) => {}
             Olay::AnahtarTemizle => bu.anahtar.update(cx, |a, cx| a.set_value("", window, cx)),
@@ -949,22 +957,45 @@ impl Pencere {
         for (i, s) in a.sekmeler.iter().enumerate() {
             let (sekme, yazi) = (r.sekme, r.yazi);
             let golgesi = s.secili;
-            sekmeler = sekmeler.child(
-                div()
-                    .id(("sekme", i))
-                    .flex()
-                    .items_center()
-                    .gap_1p5()
-                    .px_3()
-                    .py_1()
-                    .rounded_md()
-                    .text_size(px(13.))
-                    .cursor_pointer()
-                    .when(s.secili, move |d| d.bg(sekme).text_color(yazi).when(golgesi, |d| d.shadow_sm()))
-                    .child(s.ad.clone())
-                    .when_some(s.sayi, |d, n| d.child(sayi_hapi(r, n.to_string())))
-                    .on_click(self.tik(M::Sekme(s.ad.clone()))),
-            );
+            let sekme_div = div()
+                .id(("sekme", i))
+                .flex()
+                .items_center()
+                .gap_1p5()
+                .px_3()
+                .py_1()
+                .rounded_md()
+                .text_size(px(13.))
+                .cursor_pointer()
+                .when(s.secili, move |d| d.bg(sekme).text_color(yazi).when(golgesi, |d| d.shadow_sm()))
+                .child(s.etiket())
+                .when_some(s.sayi, |d, n| d.child(sayi_hapi(r, n.to_string())))
+                .on_click(self.tik(M::Sekme(s.ad.clone())));
+            // Tümü dışındaki her sekmenin sağ tık menüsü (çöp sekme değildir).
+            sekmeler = if i == 0 {
+                sekmeler.child(sekme_div)
+            } else {
+                let (durum, ad, ilk, son) = (self.durum.clone(), s.ad.clone(), i == 1, i + 1 == a.sekmeler.len());
+                sekmeler.child(sekme_div.context_menu(move |menu, _, _| {
+                    let oge = |etiket: &'static str, islem: KatIslem| {
+                        let (durum, ad) = (durum.clone(), ad.clone());
+                        PopupMenuItem::new(etiket).on_click(move |_, window, cx| {
+                            // Menü kapandıktan sonra çalışır: odak yazma satırında kalır.
+                            let (durum, ad) = (durum.clone(), ad.clone());
+                            window.defer(cx, move |_, cx| {
+                                durum.update(cx, |d, cx| d.gonder(M::KatIslem(ad, islem), cx));
+                            });
+                        })
+                    };
+                    menu.item(oge("Yeniden adlandır", KatIslem::Ad))
+                        .item(oge("Simge değiştir", KatIslem::Simge))
+                        .separator()
+                        .item(oge("Sola taşı", KatIslem::Sol).disabled(ilk))
+                        .item(oge("Sağa taşı", KatIslem::Sag).disabled(son))
+                        .separator()
+                        .item(oge("Sil", KatIslem::Sil).danger())
+                }))
+            };
         }
         let mut sag = div().flex().items_center().gap_2p5().flex_none();
         if let Some(z) = &a.rozet {

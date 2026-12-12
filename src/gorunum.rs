@@ -62,8 +62,17 @@ pub enum Oge {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SekmeG {
     pub ad: String,
+    /// Kategorinin simgesi (yoksa boş); sekmede adın önünde görünür.
+    pub simge: String,
     pub sayi: Option<usize>,
     pub secili: bool,
+}
+
+impl SekmeG {
+    /// Sekmede görünen yazı: simge varsa adın önünde.
+    pub fn etiket(&self) -> String {
+        if self.simge.is_empty() { self.ad.clone() } else { format!("{} {}", self.simge, self.ad) }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -301,7 +310,7 @@ impl Ekran {
 impl Ana {
     fn metinler(&self, o: &mut Vec<String>) {
         for s in &self.sekmeler {
-            o.push(s.ad.clone());
+            o.push(s.etiket());
             o.extend(s.sayi.map(|n| n.to_string()));
         }
         o.extend(self.rozet.iter().map(|r| r.metin.clone()));

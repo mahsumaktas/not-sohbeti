@@ -23,6 +23,8 @@ Touch ID; hepsi `Komut` olarak ekrana akar), `ag.rs` HTTP istemcisi, `bildirim.r
 
 - Düz yazı + Enter not olur (Shift+Enter alt satır). `\` ile başlarsa ön ek sayılmaz.
 - Üstte kategori sekmeleri (⌘0 Tümü, ⌘1-9), altında sabitlenen notlar, akış gün gün ayrılır.
+- Sekmeye (Tümü dışında) sağ tık: Yeniden adlandır (`:ad`), Simge değiştir (`:simge 🛒`, emoji seçicisi açılır), Sola/Sağa
+  taşı (`:tasi sol|sag`, ⌘1-9 yeni sırayı izler), Sil (`:katsil`, `:geri` ile geri gelir).
 - `- [ ] süt` satırları balonun içinde tıklanıp işaretlenir; sayaç "1/3 tamamlandı" gösterir.
 - `https://…` tek satır bağlantı olur; ` ``` ` blokları ve `$ komut` satırları "Kopyala" düğmeli kod kutusu;
   IBAN ve `şifre:` / `parola:` / `pin:` satırları (`**Şifre:**` gibi biçimli de) maskeli durur ("Göster", "Kopyala"). Yapay zekâya maskeli gider.
@@ -30,7 +32,7 @@ Touch ID; hepsi `Komut` olarak ekrana akar), `ag.rs` HTTP istemcisi, `bildirim.r
   modele yalnız sorgu gider, notlar gitmez.
 - `#ad` kategoriye geçer ya da açar; `:komut` listesi açıklamalı açılır (oklar, Tab, Enter):
   `:duzenle :sil :kopyala :sabitle :hatirlat 16:45|yarın 9|cuma 14:30|+30 dk
-  :listele :duzelt :sor soru :geri :getir :cop :bosalt :ad Yeni :katsil :ayarlar :tema :disa-aktar :pano
+  :listele :duzelt :sor soru :geri :getir :cop :bosalt :ad Yeni :katsil :simge 🛒 :ayarlar :tema :tasi sol|sag :disa-aktar :pano
   :yedekle klasör :serit :zaman`. Kısaltma yeter (`:d`).
   Not komutları seçili nota (seçildiği arama kapansa da), seçim yoksa son nota uygulanır; nota tıklamak seçer.
   Düzenleme sürerken sekme değişirse düzenleme önce kaydedilir.
@@ -86,7 +88,8 @@ bildirilir. Diske indirme (`fsync`), `:bosalt` sıkıştırması, yedekler, dı�
 iş kuyruğunda yürür; arayüz beklemez, sonuç gelince güncellenir. `yedekler/` haftanın her günü için bir kopya
 (okunamayan kayıt taşıyan günlük sağlam kopyanın üstüne yazılmaz, `<gün>-bozuk.txt` olur);
 `:bosalt` sonrası silinen not bu yedeklerde en çok 7 gün
-durur. Klasör 0700, dosyalar 0600; içerik şifreli değildir. Yapay zekâ ayarı `zeka.txt` (anahtar değil).
+durur. Klasör 0700, dosyalar 0600; içerik şifreli değildir. Yapay zekâ ayarı `zeka.txt` (anahtar değil). Sekme sırası ve simgeleri `kategoriler.txt` (satır başına `ad ⇥ simge`;
+yoksa ya da bozuksa sıra ilk nota göredir, notu kalmayan kategori yazımda düşer).
 
 ## Derleme
 

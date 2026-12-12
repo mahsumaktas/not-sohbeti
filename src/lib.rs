@@ -56,6 +56,39 @@ pub struct Defter {
     pub uyari: Option<String>,
     /// Çöp arkada boşaltılırken yazılan kayıtlar: sıkıştırılmış günlüğün sonuna eklenir.
     sikistir: Option<String>,
+    /// Kategori sırası ve simgeleri (`kategoriler.txt`: satır başına `ad ⇥ simge`); listede olmayan kategori sona gelir.
+    duzen: Vec<(String, String)>,
+}
+
+/// Kategori sırası ve simgeleri bu dosyada durur (notlar.txt'ye dokunulmaz).
+pub const KAT_DOSYASI: &str = "kategoriler.txt";
+const KAT_DOSYA_SINIRI: u64 = 1 << 20;
+const KAT_SAYISI_SINIRI: usize = 1000;
+
+/// Simge: boşluksuz, denetim karakteri taşımayan, en çok 12 karakterlik (bileşik emoji dizisi) tek parça.
+pub fn simge_gecerli(s: &str) -> bool {
+    !s.is_empty() && s.chars().count() <= 12 && s.chars().all(|c| !c.is_whitespace() && !c.is_control())
+}
+
+/// `kategoriler.txt`yi okur. Yok, okunamaz ya da bozuksa boş döner (uygulama eskisi gibi çalışır); bozuk satır atlanır,
+/// tekrar eden ad ilk satırıyla kalır, geçersiz simge boş sayılır.
+fn kat_duzeni_oku(yol: &Path) -> Vec<(String, String)> {
+    let Ok(b) = dosya_oku(yol, KAT_DOSYA_SINIRI) else { return Vec::new() };
+    let Ok(s) = String::from_utf8(b) else { return Vec::new() };
+    let (mut d, mut gorulen) = (Vec::new(), HashSet::new());
+    for l in s.lines() {
+        let mut p = l.split('\t');
+        let (Some(ad), simge, None) = (p.next(), p.next(), p.next()) else { continue };
+        let (ad, simge) = (coz(ad), simge.map(coz).unwrap_or_default());
+        if ad.is_empty() || ad == COP || ad == TUMU || !gorulen.insert(ad.clone()) {
+            continue;
+        }
+        d.push((ad, if simge_gecerli(&simge) { simge } else { String::new() }));
+        if d.len() >= KAT_SAYISI_SINIRI {
+            break;
+        }
+    }
+    d
 }
 
 fn kacir(s: &str) -> String {
@@ -215,7 +248,8 @@ impl Defter {
         let dosya = dosya_ac(&yol)?;
         let (notlar, bozuk) = son_hal(&yol)?;
         let uyari = (bozuk > 0).then(|| format!("Günlükte okunamayan {bozuk} kayıt atlandı (yedekler/ klasörüne bak)"));
-        Ok(Self { yol, dosya, notlar, uyari, sikistir: None })
+        let duzen = kat_duzeni_oku(&dizin.join(KAT_DOSYASI));
+        Ok(Self { yol, dosya, notlar, uyari, sikistir: None, duzen })
     }
 
     /// Haftanın her günü için bir otomatik yedek (`yedekler/<gün>.txt`); kopya arkada alınır, alınamasa da defter açık.
@@ -312,7 +346,8 @@ impl Defter {
         r
     }
 
-    /// Kategoriler ilk notlarının sırasıyla; `acik` henüz boş olsa da listededir.
+    /// Kategoriler `kategoriler.txt` sırasıyla, listede olmayanlar ilk notlarının sırasıyla sonda; `acik` henüz boş olsa
+    /// da listededir. Çöp en sonda.
     pub fn kategoriler(&self, acik: &str) -> Vec<(String, usize)> {
         let (mut k, mut sira): (Vec<(String, usize)>, HashMap<&str, usize>) = (Vec::new(), HashMap::new());
         for n in self.notlar.values().filter(|n| !n.silindi) {
@@ -325,8 +360,78 @@ impl Defter {
         if acik != COP && acik != TUMU && !k.iter().any(|x| x.0 == acik) {
             k.push((acik.into(), 0));
         }
+        let yer: HashMap<&str, usize> = self.duzen.iter().enumerate().map(|(i, x)| (x.0.as_str(), i)).collect();
+        k.sort_by_key(|x| yer.get(x.0.as_str()).copied().unwrap_or(usize::MAX)); // kararlı: kalanlar yerinde
         k.push((COP.into(), self.notlar.values().filter(|n| n.silindi).count()));
         k
+    }
+
+    /// Kategorinin simgesi (yoksa boş).
+    pub fn simge(&self, kat: &str) -> &str {
+        self.duzen.iter().find(|x| x.0 == kat).map_or("", |x| x.1.as_str())
+    }
+
+    /// Görünen sırayı olduğu gibi listeye yazar: bir kategori taşınınca ya da simge alınca diğerleri yerinde kalır.
+    fn duzeni_kur(&mut self, acik: &str) -> usize {
+        let gorunen: Vec<String> = self.kategoriler(acik).into_iter().map(|x| x.0).filter(|k| k != COP).collect();
+        let eski = std::mem::take(&mut self.duzen);
+        let mut yeni: Vec<(String, String)> = gorunen
+            .into_iter()
+            .map(|k| {
+                let s = eski.iter().find(|x| x.0 == k).map(|x| x.1.clone()).unwrap_or_default();
+                (k, s)
+            })
+            .collect();
+        let n = yeni.len();
+        let kalan: Vec<_> = eski.into_iter().filter(|x| !yeni.iter().any(|y| y.0 == x.0)).collect();
+        yeni.extend(kalan);
+        self.duzen = yeni;
+        n
+    }
+
+    /// Kategoriyi görünen sırada bir adım sola ya da sağa alır; sıra değiştiyse `true`.
+    pub fn tasi(&mut self, kat: &str, sag: bool, acik: &str) -> bool {
+        let n = self.duzeni_kur(acik);
+        let Some(i) = self.duzen.iter().position(|x| x.0 == kat).filter(|i| *i < n) else { return false };
+        let Some(j) = (if sag { i.checked_add(1) } else { i.checked_sub(1) }).filter(|j| *j < n) else { return false };
+        self.duzen.swap(i, j);
+        true
+    }
+
+    /// Kategorinin simgesini koyar (boş: kaldırır); değiştiyse `true`.
+    pub fn simge_koy(&mut self, kat: &str, simge: &str, acik: &str) -> bool {
+        if self.simge(kat) == simge {
+            return false;
+        }
+        self.duzeni_kur(acik);
+        match self.duzen.iter_mut().find(|x| x.0 == kat) {
+            Some(x) => x.1 = simge.into(),
+            None => self.duzen.push((kat.into(), simge.into())),
+        }
+        true
+    }
+
+    /// `:ad`: sıra ve simge yeni ada geçer; yeni ad zaten varsa onun yeri kalır, simgesi yoksa eskisininki alınır.
+    pub fn ad_degis(&mut self, eski: &str, yeni: &str) -> bool {
+        let Some(i) = self.duzen.iter().position(|x| x.0 == eski).filter(|_| eski != yeni) else { return false };
+        let simge = self.duzen[i].1.clone();
+        match self.duzen.iter().position(|x| x.0 == yeni) {
+            Some(j) => {
+                if self.duzen[j].1.is_empty() {
+                    self.duzen[j].1 = simge;
+                }
+                self.duzen.remove(i);
+            }
+            None => self.duzen[i].0 = yeni.into(),
+        }
+        true
+    }
+
+    /// Diske yazılacak `kategoriler.txt`: notu hiç kalmayan kategori (ve `acik` dışında) listeden düşer.
+    pub fn duzen_bayt(&mut self, acik: &str) -> Vec<u8> {
+        let var: HashSet<&str> = self.notlar.values().map(|n| n.kat.as_str()).collect();
+        self.duzen.retain(|x| x.0 == acik || var.contains(x.0.as_str()));
+        self.duzen.iter().map(|(k, s)| format!("{}\t{}\n", kacir(k), kacir(s))).collect::<String>().into_bytes()
     }
 }
 

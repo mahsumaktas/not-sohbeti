@@ -57,6 +57,8 @@ pub enum M {
     OneriSec(usize),
     KatNo(usize),
     Sekme(String),
+    /// Sekmenin sağ tık menüsü: o kategoriye geçer, sonra işlemi yapar.
+    KatIslem(String, KatIslem),
     Tema(bool),
     Git(i64),
     Dondur(i64),
@@ -94,6 +96,18 @@ pub enum M {
     Bildirildi(String, Result<(), String>),
     /// Kaçan uyarılar okundu.
     KacanOkundu,
+}
+
+/// Kategori sekmesinin sağ tık menüsündeki işlemler.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum KatIslem {
+    /// Yazma satırını `:ad <mevcut ad>` ile doldurur.
+    Ad,
+    /// Yazma satırını `:simge ` ile doldurur ve emoji seçicisini açar.
+    Simge,
+    Sol,
+    Sag,
+    Sil,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -201,6 +215,8 @@ pub enum Etki {
     Ac(String),
     /// Yazma satırına odaklan.
     Odak,
+    /// macOS emoji seçicisini aç (odak yazma satırında kalır).
+    Palet,
     /// Yazma satırının metnini değiştir.
     Taslak(String),
     /// Sağlayıcının model listesini arkada getir (`true`: Anahtar Zinciri'ndeki anahtarla).
@@ -246,7 +262,7 @@ pub enum Tus {
     Sag,
 }
 
-pub const KOMUTLAR: [(&str, &str); 21] = [
+pub const KOMUTLAR: [(&str, &str); 23] = [
     ("duzenle", "son ya da seçili notu düzenle"),
     ("sil", "son ya da seçili notu çöpe at"),
     ("kopyala", "son ya da seçili notu kopyala"),
@@ -261,8 +277,10 @@ pub const KOMUTLAR: [(&str, &str); 21] = [
     ("bosalt", "çöpü kalıcı boşalt"),
     ("ad", "kategoriyi yeniden adlandır: :ad Yeni ad"),
     ("katsil", "kategorideki notları çöpe at"),
+    ("simge", "kategorinin simgesi: :simge 🛒 (boş: kaldır)"),
     ("ayarlar", "yapay zekâ modelleri ve anahtarlar  ⌘,"),
     ("tema", "açık ya da koyu görünüm"),
+    ("tasi", "kategoriyi sola ya da sağa taşı: :tasi sol | sag"),
     ("disa-aktar", "bütün notları Markdown dosyasına kaydet"),
     ("pano", "panodaki metni not yap"),
     ("yedekle", "defterin anlık kopyası: :yedekle ~/Documents/yedek"),
@@ -937,6 +955,7 @@ impl U {
         // Kopyalama ve düzenleme ekranda açık olan metinle olur: kilitli not ya da kapalı gizli satır kimlik ister.
         let acik = not.as_ref().is_some_and(|(id, n)| self.cikis(*id, n, true).is_some_and(|t| *t == *n.metin));
         let mut yaz = Vec::new();
+        let mut yeni_ad = None;
         match (ad, not) {
             ("sil" | "getir", Some((id, n))) => yaz.push((id, Not { silindi: ad == "sil", ..n })),
             ("duzenle" | "kopyala", Some(_)) if !acik => self.hata = Some("Gizli not: önce Göster ile Touch ID".into()),
@@ -999,8 +1018,27 @@ impl U {
                 let Ok(d) = &self.defter else { return };
                 let k = d.notlar.iter().filter(|(_, n)| n.kat == self.kat);
                 yaz = k.map(|(i, n)| (*i, Not { kat: arg.into(), ..n.clone() })).collect();
-                self.kat = arg.into();
+                yeni_ad = Some((std::mem::replace(&mut self.kat, arg.into()), arg.to_owned()));
             }
+            ("simge" | "tasi", _) if self.kat == TUMU || self.kat == COP => {
+                self.hata = Some("Önce bir kategoriye geç: #kategori".into());
+            }
+            ("simge", _) if !arg.is_empty() && !crate::simge_gecerli(arg) => {
+                self.hata = Some("Simge boşluksuz tek bir emoji olmalı: :simge 🛒".into());
+            }
+            ("simge", _) => {
+                let k = self.kat.clone();
+                self.kat_duzeni(|d, a| d.simge_koy(&k, arg, a));
+            }
+            ("tasi", _) => match sade(arg).as_str() {
+                "sol" | "sag" => {
+                    let (k, sag) = (self.kat.clone(), sade(arg) == "sag");
+                    if !self.kat_duzeni(|d, a| d.tasi(&k, sag, a)) {
+                        self.hata = Some(format!("Zaten en {}", if sag { "sağda" } else { "solda" }));
+                    }
+                }
+                _ => self.hata = Some("Yönü yaz: :tasi sol | sag".into()),
+            },
             ("katsil", _) if self.kat != TUMU => {
                 let Ok(d) = &self.defter else { return };
                 let k = d.notlar.iter().filter(|(_, n)| !n.silindi && n.kat == self.kat);
@@ -1022,8 +1060,67 @@ impl U {
             ("pano", _) => return self.etkiler.push(Etki::PanoOku),
             _ => {}
         }
-        if !yaz.is_empty() {
-            self.yaz(yaz);
+        if (yaz.is_empty() || self.yaz(yaz))
+            && let Some((eski, yeni)) = yeni_ad
+        {
+            self.kat_duzeni(|d, _| d.ad_degis(&eski, &yeni));
+        }
+    }
+
+    /// Kategori sırası ya da simgesi değiştiyse `kategoriler.txt` arkada, atomik yazılır (sıralı kuyruk).
+    fn kat_duzeni(&mut self, degistir: impl FnOnce(&mut Defter, &str) -> bool) -> bool {
+        let Ok(d) = &mut self.defter else { return false };
+        if !degistir(d, &self.kat) {
+            return false;
+        }
+        let b = d.duzen_bayt(&self.kat);
+        self.etkiler.push(Etki::Arka(Arka::Yaz(self.dizin.join(crate::KAT_DOSYASI), b)));
+        true
+    }
+
+    /// Sekmenin sağ tık menüsü: önce o kategoriye geçilir (geçilemezse hiçbir şey yapılmaz), sonra işlem uygulanır.
+    fn kat_islem(&mut self, k: &str, i: KatIslem) {
+        if k == COP || k == TUMU {
+            return;
+        }
+        if self.kat != k {
+            self.kat_gec(k);
+            if self.kat != k {
+                return;
+            }
+        }
+        match i {
+            KatIslem::Ad | KatIslem::Simge => {
+                // Yazılmakta olan not ya da düzenlenen not ezilmez.
+                let g = self.girdi();
+                if self.duzen.is_some() || !(g.is_empty() || g.starts_with([':', '#', '?'])) {
+                    self.hata = Some("Yazma satırı dolu · önce göndermek ya da silmek gerek".into());
+                    return;
+                }
+                if i == KatIslem::Ad {
+                    self.doldur(&format!(":ad {k}"));
+                } else {
+                    self.doldur(":simge ");
+                }
+                self.etkiler.push(Etki::Odak);
+                if i == KatIslem::Simge {
+                    self.etkiler.push(Etki::Palet);
+                }
+            }
+            KatIslem::Sol => self.komut("tasi", "sol"),
+            KatIslem::Sag => self.komut("tasi", "sag"),
+            KatIslem::Sil => {
+                let sayi =
+                    self.defter.as_ref().map_or(0, |d| d.notlar.values().filter(|n| !n.silindi && n.kat == k).count());
+                if sayi == 0 {
+                    self.hata = Some("Bu kategoride not yok".into());
+                    return;
+                }
+                self.komut("katsil", "");
+                if self.hata.is_none() {
+                    self.ileti = Some(format!("{sayi} not çöpe atıldı · :geri ile geri al"));
+                }
+            }
         }
     }
 
@@ -1491,6 +1588,7 @@ impl U {
                 self.kat_gec(k);
                 self.etkiler.push(Etki::Odak);
             }
+            M::KatIslem(k, i) => self.kat_islem(&k, i),
             M::Git(id) => {
                 if let Some(n) = self.not_(id) {
                     if self.kat != TUMU {
@@ -2022,9 +2120,10 @@ impl U {
         }
         let kat = self.gorunen_kat();
         let cop = aranan.is_none() && kat == COP;
-        let mut sekmeler = vec![SekmeG { ad: TUMU.into(), sayi: None, secili: kat == TUMU }];
+        let mut sekmeler = vec![SekmeG { ad: TUMU.into(), simge: String::new(), sayi: None, secili: kat == TUMU }];
         sekmeler.extend(self.sekmeler().into_iter().map(|(k, n)| SekmeG {
             secili: k == kat,
+            simge: self.defter.as_ref().map_or("", |d| d.simge(&k)).into(),
             ad: k,
             sayi: Some(n).filter(|n| *n > 0),
         }));
