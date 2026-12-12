@@ -1,0 +1,55 @@
+[package]
+name = "not-sohbeti"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Sohbet görünümlü nano not defteri"
+license = "MIT"
+publish = false
+
+[lib]
+name = "not_sohbeti"
+
+[dependencies]
+gpui-kit = "0.13"
+jiff = { version = "1", default-features = false, features = ["std", "tz-system"] }
+serde_json = "1"
+security-framework = { version = "3.7", default-features = false }
+fm-rs = "0.3"
+global-hotkey = "0.7"
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "NSBundle", "NSString", "NSError", "NSObject",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSMenu", "NSMenuItem",
+    "NSResponder", "NSView",
+] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LAPublicDefines"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = [
+    "std", "block2", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger",
+] }
+futures = { version = "0.3", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+gpui-kit = { version = "0.13", features = ["test-support"] }
+tempfile = "3.27"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+panic = "deny"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = "z"
