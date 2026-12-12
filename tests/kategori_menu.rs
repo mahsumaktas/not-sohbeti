@@ -80,13 +80,20 @@ fn sira_simge_ve_ad_kapat_ac_sonrasi_korunur() {
     assert_eq!(u.taslak(), ":ad Ev");
     gir(&mut u, ":ad Alfa");
     assert_eq!(sekmeler(&u).1, [TUMU, "Notlar", "C", "🛒 Alfa", "B"]);
+    // Yeniden adlandırma geri alınınca eski ad yerine ve simgesine döner.
+    gir(&mut u, ":geri");
+    gonder(&mut u, M::Sekme(TUMU.into()));
+    assert_eq!(sekmeler(&u).1, [TUMU, "Notlar", "C", "🛒 Ev", "B"]);
+    islem(&mut u, "Ev", KatIslem::Ad);
+    gir(&mut u, ":ad Alfa");
+    assert_eq!(sekmeler(&u).1, [TUMU, "Notlar", "C", "🛒 Alfa", "B"]);
 
     // Kapat-aç.
     drop(u);
     let mut u = U::yeni(t.path());
     assert_eq!(sekmeler(&u).1, [TUMU, "Notlar", "C", "🛒 Alfa", "B"]);
     let dosya = t.path().join("kategoriler.txt");
-    assert_eq!(fs::read_to_string(&dosya).unwrap(), "Notlar\t\nC\t\nAlfa\t🛒\nB\t\n");
+    assert_eq!(fs::read_to_string(&dosya).unwrap(), "Notlar\t\nC\t\nAlfa\t🛒\nEv\t🛒\nB\t\n"); // eski ad geri alma için durur
     assert_eq!(fs::metadata(&dosya).unwrap().permissions().mode() & 0o777, 0o600);
     // notlar.txt biçimi değişmez: kategori adları notların kendisinde.
     assert!(fs::read_to_string(t.path().join("notlar.txt")).unwrap().contains("\tAlfa\t"));
@@ -99,11 +106,12 @@ fn sira_simge_ve_ad_kapat_ac_sonrasi_korunur() {
     gir(&mut u, ":geri");
     assert_eq!(adlar(&u), [TUMU, "Notlar", "C", "Alfa", "B"]);
 
-    // Notu hiç kalmayan kategori bir sonraki yazımda listeden düşer.
+    // Notu hiç kalmayan kategori sekmeden düşer; dosyada sona kayıp geri alma için durur.
     islem(&mut u, "C", KatIslem::Sil);
     gir(&mut u, ":bosalt");
     islem(&mut u, "B", KatIslem::Sol);
-    assert_eq!(fs::read_to_string(&dosya).unwrap(), "Notlar\t\nB\t\nAlfa\t🛒\n");
+    assert_eq!(adlar(&u), [TUMU, "Notlar", "B", "Alfa"]);
+    assert_eq!(fs::read_to_string(&dosya).unwrap(), "Notlar\t\nB\t\nAlfa\t🛒\nC\t\nEv\t🛒\n");
 }
 
 #[test]

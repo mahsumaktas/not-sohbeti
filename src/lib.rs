@@ -412,6 +412,7 @@ impl Defter {
     }
 
     /// `:ad`: sıra ve simge yeni ada geçer; yeni ad zaten varsa onun yeri kalır, simgesi yoksa eskisininki alınır.
+    /// Eski ad listede hemen arkasında kalır: `:geri` notları eski ada döndürünce yeri ve simgesi de geri gelir.
     pub fn ad_degis(&mut self, eski: &str, yeni: &str) -> bool {
         let Some(i) = self.duzen.iter().position(|x| x.0 == eski).filter(|_| eski != yeni) else { return false };
         let simge = self.duzen[i].1.clone();
@@ -420,17 +421,28 @@ impl Defter {
                 if self.duzen[j].1.is_empty() {
                     self.duzen[j].1 = simge;
                 }
-                self.duzen.remove(i);
             }
-            None => self.duzen[i].0 = yeni.into(),
+            None => self.duzen.insert(i, (yeni.into(), simge)),
         }
         true
     }
 
-    /// Diske yazılacak `kategoriler.txt`: notu hiç kalmayan kategori (ve `acik` dışında) listeden düşer.
+    /// Diske yazılacak `kategoriler.txt`. Notu kalmayan kategori, geri alınabilsin diye yerini ve simgesini korur;
+    /// liste 100 satırı aşınca en sondaki notsuz kategoriler düşer.
     pub fn duzen_bayt(&mut self, acik: &str) -> Vec<u8> {
+        const SINIR: usize = 100;
         let var: HashSet<&str> = self.notlar.values().map(|n| n.kat.as_str()).collect();
-        self.duzen.retain(|x| x.0 == acik || var.contains(x.0.as_str()));
+        let mut fazla = self.duzen.len().saturating_sub(SINIR);
+        for i in (0..self.duzen.len()).rev() {
+            if fazla == 0 {
+                break;
+            }
+            let k = self.duzen[i].0.as_str();
+            if k != acik && !var.contains(k) {
+                self.duzen.remove(i);
+                fazla -= 1;
+            }
+        }
         self.duzen.iter().map(|(k, s)| format!("{}\t{}\n", kacir(k), kacir(s))).collect::<String>().into_bytes()
     }
 }

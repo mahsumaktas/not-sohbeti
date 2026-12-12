@@ -89,7 +89,7 @@ iş kuyruğunda yürür; arayüz beklemez, sonuç gelince güncellenir. `yedekle
 (okunamayan kayıt taşıyan günlük sağlam kopyanın üstüne yazılmaz, `<gün>-bozuk.txt` olur);
 `:bosalt` sonrası silinen not bu yedeklerde en çok 7 gün
 durur. Klasör 0700, dosyalar 0600; içerik şifreli değildir. Yapay zekâ ayarı `zeka.txt` (anahtar değil). Sekme sırası ve simgeleri `kategoriler.txt` (satır başına `ad ⇥ simge`;
-yoksa ya da bozuksa sıra ilk nota göredir, notu kalmayan kategori yazımda düşer).
+yoksa ya da bozuksa sıra ilk nota göredir, notu kalmayan kategori `:geri` için yerini ve simgesini korur, liste 100 satırı aşınca sondan düşer).
 
 ## Derleme
 
