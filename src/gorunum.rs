@@ -58,7 +58,7 @@ pub enum Satir {
 pub struct Balon {
     pub id: i64,
     pub secili: bool,
-    /// Liste, kod ya da uzun not: sabit genişlikli beyaz kart.
+    /// Liste, kod, tablo ya da uzun not: beyaz kart; kullanılabilir genişliğe yayılır (kısa düz not içerik kadar kalır).
     pub genis: bool,
     pub govde: Vec<Satir>,
     pub sayac: Option<String>,
@@ -86,6 +86,8 @@ pub struct SekmeG {
     pub simge: String,
     pub sayi: Option<usize>,
     pub secili: bool,
+    /// Varsayılan kategori: ilk sekmede durur, açılışta seçilir.
+    pub varsayilan: bool,
 }
 
 impl SekmeG {

@@ -107,6 +107,8 @@ pub enum KatIslem {
     Simge,
     Sol,
     Sag,
+    /// Varsayılan değilse varsayılan yapar, varsayılansa kaldırır.
+    Varsayilan,
     Sil,
 }
 
@@ -466,8 +468,10 @@ impl U {
         let ileti = defter.as_ref().ok().and_then(|d| d.uyari.clone());
         let etkiler = defter.iter().filter_map(Defter::otomatik_yedek).map(Etki::Arka).collect();
         let zeka = zeka::Ayarlar::oku(dizin);
+        // Açılışta varsayılan kategori seçilidir; yoksa ya da notu kalmadıysa son notun kategorisi.
+        let acilis = defter.as_ref().ok().and_then(|d| d.varsayilan_acilis()).map(str::to_owned);
         Self {
-            kat: son.map_or("Notlar", |n| &n.kat).into(),
+            kat: acilis.unwrap_or_else(|| son.map_or("Notlar", |n| &n.kat).into()),
             defter,
             dizin: dizin.into(),
             disa: dizin.into(),
@@ -1033,8 +1037,13 @@ impl U {
             ("tasi", _) => match sade(arg).as_str() {
                 "sol" | "sag" => {
                     let (k, sag) = (self.kat.clone(), sade(arg) == "sag");
+                    let engel = self.defter.as_ref().is_ok_and(|d| d.varsayilan_engeli(&k, sag, &k));
                     if !self.kat_duzeni(|d, a| d.tasi(&k, sag, a)) {
-                        self.hata = Some(format!("Zaten en {}", if sag { "sağda" } else { "solda" }));
+                        self.hata = Some(if engel {
+                            "Varsayılan kategori hep ilk sekmede".into()
+                        } else {
+                            format!("Zaten en {}", if sag { "sağda" } else { "solda" })
+                        });
                     }
                 }
                 _ => self.hata = Some("Yönü yaz: :tasi sol | sag".into()),
@@ -1106,6 +1115,11 @@ impl U {
                 if i == KatIslem::Simge {
                     self.etkiler.push(Etki::Palet);
                 }
+            }
+            KatIslem::Varsayilan => {
+                let k = k.to_owned();
+                let kaldir = self.defter.as_ref().is_ok_and(|d| d.varsayilan() == Some(k.as_str()));
+                self.kat_duzeni(|d, a| if kaldir { d.varsayilan_kaldir() } else { d.varsayilan_koy(&k, a) });
             }
             KatIslem::Sol => self.komut("tasi", "sol"),
             KatIslem::Sag => self.komut("tasi", "sag"),
@@ -2143,9 +2157,17 @@ impl U {
         }
         let kat = self.gorunen_kat();
         let cop = aranan.is_none() && kat == COP;
-        let mut sekmeler = vec![SekmeG { ad: TUMU.into(), simge: String::new(), sayi: None, secili: kat == TUMU }];
+        let varsayilan = self.defter.as_ref().ok().and_then(|d| d.varsayilan()).map(str::to_owned);
+        let mut sekmeler = vec![SekmeG {
+            ad: TUMU.into(),
+            simge: String::new(),
+            sayi: None,
+            secili: kat == TUMU,
+            varsayilan: false,
+        }];
         sekmeler.extend(self.sekmeler().into_iter().map(|(k, n)| SekmeG {
             secili: k == kat,
+            varsayilan: varsayilan.as_deref() == Some(k.as_str()),
             simge: self.defter.as_ref().map_or("", |d| d.simge(&k)).into(),
             ad: k,
             sayi: Some(n).filter(|n| *n > 0),

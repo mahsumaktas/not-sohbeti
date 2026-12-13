@@ -816,8 +816,11 @@ impl Pencere {
             .px_3p5()
             .py_2p5()
             .rounded_2xl()
-            .max_w(px(560.))
-            .when(kart, |d| d.w(px(420.)))
+            .min_w_0()
+            // Kısa düz not içerik kadar kalır, tavanı pencereyle orantılıdır; biçimli not kapsayıcının %85'ine yayılır
+            // (pencere daralınca daralır, tablo sütunları genişliği paylaşır, hücre metni sarılır).
+            .max_w(relative(0.85))
+            .when(kart, |d| d.w(relative(0.85)))
             .bg(if kart { r.kart } else { r.balon })
             .border(if b.secili { px(2.) } else { px(1.) })
             .border_color(if b.secili {
@@ -1045,7 +1048,12 @@ impl Pencere {
             sekmeler = if i == 0 {
                 sekmeler.child(sekme_div)
             } else {
-                let (durum, ad, ilk, son) = (self.durum.clone(), s.ad.clone(), i == 1, i + 1 == a.sekmeler.len());
+                let varsayilan = s.varsayilan;
+                // Varsayılan ilk sıradadır ve yerinden oynamaz: ona ve yanındakine yön ok'u kapalı.
+                let var_mi = a.sekmeler.iter().any(|x| x.varsayilan);
+                let ilk = i == 1 || (var_mi && i == 2);
+                let son = i + 1 == a.sekmeler.len() || varsayilan;
+                let (durum, ad) = (self.durum.clone(), s.ad.clone());
                 sekmeler.child(sekme_div.context_menu(move |menu, _, _| {
                     let oge = |etiket: &'static str, islem: KatIslem| {
                         let (durum, ad) = (durum.clone(), ad.clone());
@@ -1062,6 +1070,11 @@ impl Pencere {
                         .separator()
                         .item(oge("Sola taşı", KatIslem::Sol).disabled(ilk))
                         .item(oge("Sağa taşı", KatIslem::Sag).disabled(son))
+                        .separator()
+                        .item(oge(
+                            if varsayilan { "Varsayılanı kaldır" } else { "Varsayılan yap" },
+                            KatIslem::Varsayilan,
+                        ))
                         .separator()
                         .item(oge("Sil", KatIslem::Sil).danger())
                 }))

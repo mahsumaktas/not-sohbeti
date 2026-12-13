@@ -58,7 +58,10 @@ pub struct Defter {
     /// Çöp arkada boşaltılırken yazılan kayıtlar: sıkıştırılmış günlüğün sonuna eklenir.
     sikistir: Option<String>,
     /// Kategori sırası ve simgeleri (`kategoriler.txt`: satır başına `ad ⇥ simge`); listede olmayan kategori sona gelir.
+    /// Varsayılan kategorinin satırında üçüncü sütun `1` durur (eski iki sütunlu dosya aynen okunur).
     duzen: Vec<(String, String)>,
+    /// Varsayılan kategori: Tümü'nden sonra ilk sekmedir, uygulama onda açılır.
+    varsayilan: Option<String>,
 }
 
 /// Kategori sırası ve simgeleri bu dosyada durur (notlar.txt'ye dokunulmaz).
@@ -72,24 +75,31 @@ pub fn simge_gecerli(s: &str) -> bool {
 }
 
 /// `kategoriler.txt`yi okur. Yok, okunamaz ya da bozuksa boş döner (uygulama eskisi gibi çalışır); bozuk satır atlanır,
-/// tekrar eden ad ilk satırıyla kalır, geçersiz simge boş sayılır.
-fn kat_duzeni_oku(yol: &Path) -> Vec<(String, String)> {
-    let Ok(b) = dosya_oku(yol, KAT_DOSYA_SINIRI) else { return Vec::new() };
-    let Ok(s) = String::from_utf8(b) else { return Vec::new() };
-    let (mut d, mut gorulen) = (Vec::new(), HashSet::new());
+/// tekrar eden ad ilk satırıyla kalır, geçersiz simge boş sayılır. Üçüncü sütun yalnız `1` olabilir (varsayılan);
+/// ilk işaretli satır kazanır.
+fn kat_duzeni_oku(yol: &Path) -> (Vec<(String, String)>, Option<String>) {
+    let Ok(b) = dosya_oku(yol, KAT_DOSYA_SINIRI) else { return Default::default() };
+    let Ok(s) = String::from_utf8(b) else { return Default::default() };
+    let (mut d, mut gorulen, mut varsayilan) = (Vec::new(), HashSet::new(), None);
     for l in s.lines() {
         let mut p = l.split('\t');
-        let (Some(ad), simge, None) = (p.next(), p.next(), p.next()) else { continue };
+        let (Some(ad), simge, isaret, None) = (p.next(), p.next(), p.next(), p.next()) else { continue };
+        if isaret.is_some_and(|i| i != "1") {
+            continue;
+        }
         let (ad, simge) = (coz(ad), simge.map(coz).unwrap_or_default());
         if ad.is_empty() || ad == COP || ad == TUMU || !gorulen.insert(ad.clone()) {
             continue;
+        }
+        if isaret.is_some() && varsayilan.is_none() {
+            varsayilan = Some(ad.clone());
         }
         d.push((ad, if simge_gecerli(&simge) { simge } else { String::new() }));
         if d.len() >= KAT_SAYISI_SINIRI {
             break;
         }
     }
-    d
+    (d, varsayilan)
 }
 
 fn kacir(s: &str) -> String {
@@ -249,8 +259,8 @@ impl Defter {
         let dosya = dosya_ac(&yol)?;
         let (notlar, bozuk) = son_hal(&yol)?;
         let uyari = (bozuk > 0).then(|| format!("Günlükte okunamayan {bozuk} kayıt atlandı (yedekler/ klasörüne bak)"));
-        let duzen = kat_duzeni_oku(&dizin.join(KAT_DOSYASI));
-        Ok(Self { yol, dosya, notlar, uyari, sikistir: None, duzen })
+        let (duzen, varsayilan) = kat_duzeni_oku(&dizin.join(KAT_DOSYASI));
+        Ok(Self { yol, dosya, notlar, uyari, sikistir: None, duzen, varsayilan })
     }
 
     /// Haftanın her günü için bir otomatik yedek (`yedekler/<gün>.txt`); kopya arkada alınır, alınamasa da defter açık.
@@ -362,9 +372,51 @@ impl Defter {
             k.push((acik.into(), 0));
         }
         let yer: HashMap<&str, usize> = self.duzen.iter().enumerate().map(|(i, x)| (x.0.as_str(), i)).collect();
-        k.sort_by_key(|x| yer.get(x.0.as_str()).copied().unwrap_or(usize::MAX)); // kararlı: kalanlar yerinde
+        // Varsayılan hep ilk; kararlı sıralama: kalanlar yerinde.
+        k.sort_by_key(|x| (self.varsayilan.as_deref() != Some(x.0.as_str()), yer.get(x.0.as_str()).copied().unwrap_or(usize::MAX)));
         k.push((COP.into(), self.notlar.values().filter(|n| n.silindi).count()));
         k
+    }
+
+    /// Varsayılan kategorinin adı (yoksa `None`).
+    pub fn varsayilan(&self) -> Option<&str> {
+        self.varsayilan.as_deref()
+    }
+
+    /// Açılışta seçilecek kategori: varsayılan, yalnız silinmemiş notu varsa (silinen ya da boşalan kategori düşer,
+    /// `:geri` ile notlar dönünce geri gelir).
+    pub fn varsayilan_acilis(&self) -> Option<&str> {
+        let v = self.varsayilan.as_deref()?;
+        self.notlar.values().any(|n| !n.silindi && n.kat == v).then_some(v)
+    }
+
+    /// Kategoriyi varsayılan yapar ve ilk sıraya alır; değiştiyse `true`.
+    pub fn varsayilan_koy(&mut self, kat: &str, acik: &str) -> bool {
+        if self.varsayilan.as_deref() == Some(kat) {
+            return false;
+        }
+        self.duzeni_kur(acik);
+        let satir = match self.duzen.iter().position(|x| x.0 == kat) {
+            Some(i) => self.duzen.remove(i),
+            None => (kat.into(), String::new()),
+        };
+        self.duzen.insert(0, satir);
+        self.varsayilan = Some(kat.into());
+        true
+    }
+
+    /// Varsayılanı kaldırır (sıra olduğu gibi kalır); değiştiyse `true`.
+    pub fn varsayilan_kaldir(&mut self) -> bool {
+        self.varsayilan.take().is_some()
+    }
+
+    /// Varsayılan kategori ilk sırada sabittir: onu ya da yanındakini onun üstüne taşıyan işlem yapılmaz.
+    pub fn varsayilan_engeli(&self, kat: &str, sag: bool, acik: &str) -> bool {
+        let Some(v) = self.varsayilan() else { return false };
+        let g: Vec<String> = self.kategoriler(acik).into_iter().map(|x| x.0).collect();
+        let Some(i) = g.iter().position(|x| x == kat) else { return false };
+        let j = if sag { i.checked_add(1) } else { i.checked_sub(1) };
+        g[i] == v || j.and_then(|j| g.get(j)).is_some_and(|x| x == v)
     }
 
     /// Kategorinin simgesi (yoksa boş).
@@ -392,6 +444,9 @@ impl Defter {
 
     /// Kategoriyi görünen sırada bir adım sola ya da sağa alır; sıra değiştiyse `true`.
     pub fn tasi(&mut self, kat: &str, sag: bool, acik: &str) -> bool {
+        if self.varsayilan_engeli(kat, sag, acik) {
+            return false;
+        }
         let n = self.duzeni_kur(acik);
         let Some(i) = self.duzen.iter().position(|x| x.0 == kat).filter(|i| *i < n) else { return false };
         let Some(j) = (if sag { i.checked_add(1) } else { i.checked_sub(1) }).filter(|j| *j < n) else { return false };
@@ -417,6 +472,9 @@ impl Defter {
     pub fn ad_degis(&mut self, eski: &str, yeni: &str) -> bool {
         let Some(i) = self.duzen.iter().position(|x| x.0 == eski).filter(|_| eski != yeni) else { return false };
         let simge = self.duzen[i].1.clone();
+        if self.varsayilan.as_deref() == Some(eski) {
+            self.varsayilan = Some(yeni.into());
+        }
         match self.duzen.iter().position(|x| x.0 == yeni) {
             Some(j) => {
                 if self.duzen[j].1.is_empty() {
@@ -433,6 +491,10 @@ impl Defter {
     pub fn duzen_bayt(&mut self, acik: &str) -> Vec<u8> {
         const SINIR: usize = 100;
         let var: HashSet<&str> = self.notlar.values().map(|n| n.kat.as_str()).collect();
+        // Hiç notu kalmamış (çöp boşaltılmış) varsayılan kendiliğinden düşer.
+        if self.varsayilan.as_deref().is_some_and(|v| v != acik && !var.contains(v)) {
+            self.varsayilan = None;
+        }
         let mut fazla = self.duzen.len().saturating_sub(SINIR);
         for i in (0..self.duzen.len()).rev() {
             if fazla == 0 {
@@ -444,7 +506,11 @@ impl Defter {
                 fazla -= 1;
             }
         }
-        self.duzen.iter().map(|(k, s)| format!("{}\t{}\n", kacir(k), kacir(s))).collect::<String>().into_bytes()
+        let v = self.varsayilan.as_deref();
+        let satir = |(k, s): &(String, String)| {
+            format!("{}\t{}{}\n", kacir(k), kacir(s), if v == Some(k.as_str()) { "\t1" } else { "" })
+        };
+        self.duzen.iter().map(satir).collect::<String>().into_bytes()
     }
 }
 
