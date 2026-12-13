@@ -134,3 +134,13 @@ fn sayac_katli_kisimdaki_maddeleri_de_sayar_ve_isaret_gizli_maddede_calisir() {
     let b = &balonlar(&u)[0];
     assert_eq!((b.katla, b.sayac.as_deref()), (Katlama::Katli(3), Some("2/7 tamamlandı ·")));
 }
+
+#[test]
+fn arama_katli_gizli_satirin_etiketinde_eslesince_not_acik() {
+    let (mut u, _t) = tek(&format!("{}\nwifi şifre: abc12345", satirlar(7)));
+    assert!(matches!(balonlar(&u)[0].katla, Katlama::Katli(_)));
+    gonder(&mut u, M::Yaz("?wifi".into()));
+    let b = balonlar(&u);
+    assert_eq!(b.len(), 1);
+    assert!(!matches!(b[0].katla, Katlama::Katli(_)), "{:?}", b[0].katla);
+}

@@ -78,6 +78,7 @@ impl Durum {
                 | M::Oneri(_)
                 | M::Dondur(_)
                 | M::DahaEski
+                | M::Devami(_)
                 | M::Sar(_)
                 | M::Ayar(_)
         );
@@ -673,7 +674,7 @@ impl Pencere {
             .cursor_pointer()
             .hover(move |s| s.bg(bolum))
             .child(etiket.to_owned())
-            .on_click(self.tik(m))
+            .on_click(self.tik_dur(m))
     }
 
     fn birincil(&self, r: &R, id: impl Into<ElementId>, etiket: &str, m: M, ana: bool) -> impl IntoElement {
@@ -706,7 +707,7 @@ impl Pencere {
             .justify_center()
             .when(m.is_some(), |d| d.cursor_pointer())
             .when(isaretli, |d| d.child(div().text_size(px(10.)).text_color(gpui_kit::white()).child("✓")))
-            .when_some(m, |d, m| d.on_click(self.tik(m)))
+            .when_some(m, |d, m| d.on_click(self.tik_dur(m)))
     }
 
     // ------------------------------------------------------------ Not akışı

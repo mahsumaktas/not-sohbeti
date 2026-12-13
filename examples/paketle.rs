@@ -5,8 +5,8 @@ const PLIST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Not Sohbeti</string>
 <key>CFBundleIdentifier</key><string>app.not-sohbeti</string>
-<key>CFBundleVersion</key><string>1.3.0</string>
-<key>CFBundleShortVersionString</key><string>1.3.0</string>
+<key>CFBundleVersion</key><string>1.4.0</string>
+<key>CFBundleShortVersionString</key><string>1.4.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleExecutable</key><string>not-sohbeti</string>
 <key>CFBundleIconFile</key><string>simge</string>

@@ -2022,7 +2022,7 @@ impl U {
             | Satir::Alinti(v) => eslesir(v),
             Satir::Tablo(t) => t.iter().flatten().any(eslesir),
             Satir::Kod(k) | Satir::Baglanti(k) => !araliklar(k, vurgu).is_empty(),
-            Satir::Gizli { .. } => false,
+            Satir::Gizli { etiket, .. } => !araliklar(etiket, vurgu).is_empty(),
         });
         if gizlide_eslesme {
             return;
