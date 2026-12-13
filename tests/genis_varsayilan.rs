@@ -174,3 +174,22 @@ fn silinen_varsayilan_kapat_ac_sonrasi_acilisi_bozmaz() {
     assert_eq!(adlar(&u), [TUMU, "Notlar", "Ev", "C"]);
     assert_eq!((secili(&u), varsayilan(&u)), ("C".into(), None));
 }
+
+#[test]
+fn ad_geri_alininca_varsayilan_eski_ada_doner_bosaltinca_dosyadan_duser() {
+    let t = tempdir().unwrap();
+    let mut u = kur(t.path());
+    islem(&mut u, "B", KatIslem::Varsayilan);
+    gonder(&mut u, M::Sekme("B".into()));
+    gir(&mut u, ":ad Beta");
+    assert_eq!(varsayilan(&u).as_deref(), Some("Beta"));
+    gir(&mut u, ":geri");
+    assert_eq!(varsayilan(&u).as_deref(), Some("B"));
+    assert!(dosya(t.path()).lines().any(|l| l == "B\t\t1"), "{}", dosya(t.path()));
+
+    // Silinen varsayılanın notları çöpten de kalkınca işaret dosyadan hemen düşer.
+    islem(&mut u, "B", KatIslem::Sil);
+    gonder(&mut u, M::Sekme(TUMU.into()));
+    gir(&mut u, ":bosalt");
+    assert!(!dosya(t.path()).lines().any(|l| l.ends_with("\t1")), "{}", dosya(t.path()));
+}

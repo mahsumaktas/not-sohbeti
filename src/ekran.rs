@@ -808,6 +808,12 @@ impl Pencere {
         }
         alt = alt.child(metin_soluk(r, b.saat.clone(), 11.));
         let kart = b.genis;
+        // Biçimli ya da uzun not pencereye yayılır; kısa liste ve kod sabit genişlikte kalır.
+        let yayil = kart
+            && (b.govde.len() > 8
+                || b.govde.iter().any(|s| {
+                    matches!(s, Satir::Tablo(_) | Satir::Bolum { .. } | Satir::Alinti(_) | Satir::Imli { .. } | Satir::Numarali { .. })
+                }));
         div()
             .id(("balon", id as usize))
             .flex()
@@ -820,7 +826,8 @@ impl Pencere {
             // Kısa düz not içerik kadar kalır, tavanı pencereyle orantılıdır; biçimli not kapsayıcının %85'ine yayılır
             // (pencere daralınca daralır, tablo sütunları genişliği paylaşır, hücre metni sarılır).
             .max_w(relative(0.85))
-            .when(kart, |d| d.w(relative(0.85)))
+            .when(yayil, |d| d.w(relative(0.85)))
+            .when(kart && !yayil, |d| d.w(px(420.)))
             .bg(if kart { r.kart } else { r.balon })
             .border(if b.secili { px(2.) } else { px(1.) })
             .border_color(if b.secili {

@@ -1002,8 +1002,21 @@ impl U {
             }
             ("geri", _) => {
                 let g = std::mem::take(&mut self.geri);
+                // Varsayılanın notları geri almayla başka tek bir kategoriye döndüyse (`:ad` geri alındı) varsayılan
+                // da onlarla gider.
+                let v = self.defter.as_ref().ok().and_then(|d| d.varsayilan()).map(str::to_owned);
+                let onceki: Vec<i64> = match (&self.defter, &v) {
+                    (Ok(d), Some(v)) => d.notlar.iter().filter(|(_, n)| &n.kat == v).map(|(i, _)| *i).collect(),
+                    _ => Vec::new(),
+                };
                 if !self.kaydet(g.clone(), false) {
                     self.geri = g;
+                } else if let (Some(v), Ok(d)) = (v, &self.defter) {
+                    let katlar: HashSet<String> =
+                        onceki.iter().filter_map(|i| d.notlar.get(i)).map(|n| n.kat.clone()).collect();
+                    if let (1, Some(k)) = (katlar.len(), katlar.iter().next().filter(|k| **k != v).cloned()) {
+                        self.kat_duzeni(|d, a| d.varsayilan_koy(&k, a));
+                    }
                 }
             }
             ("cop", _) => self.kat_gec(COP),
@@ -1838,7 +1851,11 @@ impl U {
             M::Bosaltildi(r) => {
                 let Ok(d) = &mut self.defter else { return };
                 match d.bosalt_bitir(r) {
-                    Ok(()) => self.etkiler.extend(d.esitle_isi().map(Etki::Arka)),
+                    Ok(()) => {
+                        self.etkiler.extend(d.esitle_isi().map(Etki::Arka));
+                        // Notu kalmayan varsayılan düzen dosyasından hemen düşer.
+                        self.kat_duzeni(|_, _| true);
+                    }
                     Err(e) => self.hata = Some(format!("Çöp boşaltılamadı: {e} · notlar çöpte duruyor")),
                 }
             }

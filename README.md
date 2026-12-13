@@ -24,7 +24,7 @@ Touch ID; hepsi `Komut` olarak ekrana akar), `ag.rs` HTTP istemcisi, `bildirim.r
 - Düz yazı + Enter not olur (Shift+Enter alt satır). `\` ile başlarsa ön ek sayılmaz.
 - Üstte kategori sekmeleri (⌘0 Tümü, ⌘1-9), altında sabitlenen notlar, akış gün gün ayrılır.
 - Sekmeye (Tümü dışında) sağ tık: Yeniden adlandır (`:ad`), Simge değiştir (`:simge 🛒`, emoji seçicisi açılır), Sola/Sağa
-  taşı (`:tasi sol|sag`, ⌘1-9 yeni sırayı izler), Sil (`:katsil`, `:geri` ile geri gelir).
+  taşı (`:tasi sol|sag`, ⌘1-9 yeni sırayı izler), Sil (`:katsil`, `:geri` ile geri gelir), Varsayılan yap (Tümü'den sonra ilk sekme olur, uygulama onunla açılır).
 - `- [ ] süt` satırları balonun içinde tıklanıp işaretlenir; sayaç "1/3 tamamlandı" gösterir.
 - Başka uygulamadan biçimli metin (tablo, başlık, madde, alıntı, kalın) kopyalayıp ⌘V ya da `:pano` ile yapıştırınca biçim korunur: not düz Markdown saklanır (`#` başlık, `- ` madde, `1. ` numaralı madde, `> ` alıntı, `| a | b |` tablo, `**kalın**`), balonda biçimli görünür. Panoda HTML yoksa düz metin yapışır.
 - `https://…` tek satır bağlantı olur; ` ``` ` blokları ve `$ komut` satırları "Kopyala" düğmeli kod kutusu;
@@ -89,7 +89,7 @@ bildirilir. Diske indirme (`fsync`), `:bosalt` sıkıştırması, yedekler, dı�
 iş kuyruğunda yürür; arayüz beklemez, sonuç gelince güncellenir. `yedekler/` haftanın her günü için bir kopya
 (okunamayan kayıt taşıyan günlük sağlam kopyanın üstüne yazılmaz, `<gün>-bozuk.txt` olur);
 `:bosalt` sonrası silinen not bu yedeklerde en çok 7 gün
-durur. Klasör 0700, dosyalar 0600; içerik şifreli değildir. Yapay zekâ ayarı `zeka.txt` (anahtar değil). Sekme sırası ve simgeleri `kategoriler.txt` (satır başına `ad ⇥ simge`;
+durur. Klasör 0700, dosyalar 0600; içerik şifreli değildir. Yapay zekâ ayarı `zeka.txt` (anahtar değil). Sekme sırası ve simgeleri `kategoriler.txt` (satır başına `ad ⇥ simge`, varsayılan kategoride üçüncü sütun `1`;
 yoksa ya da bozuksa sıra ilk nota göredir, notu kalmayan kategori `:geri` için yerini ve simgesini korur, liste 100 satırı aşınca sondan düşer).
 
 ## Derleme
