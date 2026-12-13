@@ -26,6 +26,7 @@ Touch ID; hepsi `Komut` olarak ekrana akar), `ag.rs` HTTP istemcisi, `bildirim.r
 - Sekmeye (Tümü dışında) sağ tık: Yeniden adlandır (`:ad`), Simge değiştir (`:simge 🛒`, emoji seçicisi açılır), Sola/Sağa
   taşı (`:tasi sol|sag`, ⌘1-9 yeni sırayı izler), Sil (`:katsil`, `:geri` ile geri gelir), Varsayılan yap (Tümü'den sonra ilk sekme olur, uygulama onunla açılır).
 - `- [ ] süt` satırları balonun içinde tıklanıp işaretlenir; sayaç "1/3 tamamlandı" gösterir.
+- 5 görünen satırdan uzun not katlı gelir (tablo satırları ve kod satırları ayrı sayılır); "devamı" açar, "daralt" kapatır. Seçili, düzenlenen ve aramada eşleşmesi katlı kısımda kalan not açık görünür; açık/katlı durumu kalıcı değildir.
 - Başka uygulamadan biçimli metin (tablo, başlık, madde, alıntı, kalın) kopyalayıp ⌘V ya da `:pano` ile yapıştırınca biçim korunur: not düz Markdown saklanır (`#` başlık, `- ` madde, `1. ` numaralı madde, `> ` alıntı, `| a | b |` tablo, `**kalın**`), balonda biçimli görünür. Panoda HTML yoksa düz metin yapışır.
 - `https://…` tek satır bağlantı olur; ` ``` ` blokları ve `$ komut` satırları "Kopyala" düğmeli kod kutusu;
   IBAN ve `şifre:` / `parola:` / `pin:` satırları (`**Şifre:**` gibi biçimli de) maskeli durur ("Göster", "Kopyala"). Yapay zekâya maskeli gider.

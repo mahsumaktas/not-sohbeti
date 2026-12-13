@@ -2,8 +2,8 @@
 //! Boştayken hiçbir şey çizilmez: imleç yanıp sönmez, animasyon yok, zamanlayıcı bir sonraki hatırlatmaya kadar uyur.
 
 use crate::gorunum::{
-    AiGovde, AiKarti, Alt, Ana, AyarG, Balon, Bant, Ekran, ListeOgesi, ModelG, Oge, OneriKutusu, SagIpucu, Satir,
-    Vurgulu, YerelDurum, YerelG, ZamanG, ZamanNot,
+    AiGovde, AiKarti, Alt, Ana, AyarG, Balon, Bant, Ekran, Katlama, ListeOgesi, ModelG, Oge, OneriKutusu, SagIpucu,
+    Satir, Vurgulu, YerelDurum, YerelG, ZamanG, ZamanNot,
 };
 use crate::sistem::{self, Komut};
 use crate::zeka::{self, Saglayici};
@@ -566,6 +566,16 @@ impl Pencere {
         }
     }
 
+    /// Üstteki balonun seçme tıklamasına geçmeden yalnız `m` gider.
+    fn tik_dur(&self, m: M) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        let d = self.durum.clone();
+        move |_, _, cx| {
+            cx.stop_propagation();
+            let m = m.clone();
+            d.update(cx, |d, cx| d.gonder(m, cx));
+        }
+    }
+
     fn tik(&self, m: M) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let d = self.durum.clone();
         move |_, _, cx| {
@@ -606,8 +616,8 @@ fn madde_satiri(r: &R, girinti: usize, imi: String, metin: &Vurgulu) -> AnyEleme
         .flex()
         .gap_2()
         .pl(px(16. * girinti as f32))
-        .child(div().min_w(px(14.)).flex_none().text_size(px(15.)).text_color(r.soluk).child(imi))
-        .child(div().text_size(px(15.)).flex_1().min_w_0().child(vurgulu(r, metin, false)))
+        .child(div().min_w(px(14.)).flex_none().text_size(px(14.)).text_color(r.soluk).child(imi))
+        .child(div().text_size(px(14.)).flex_1().min_w_0().child(vurgulu(r, metin, false)))
         .into_any_element()
 }
 
@@ -685,7 +695,7 @@ impl Pencere {
         let (mavi, soluk) = (r.mavi, r.soluk);
         div()
             .id(id)
-            .size(px(18.))
+            .size(px(16.))
             .flex_none()
             .rounded_full()
             .border_2()
@@ -695,7 +705,7 @@ impl Pencere {
             .items_center()
             .justify_center()
             .when(m.is_some(), |d| d.cursor_pointer())
-            .when(isaretli, |d| d.child(div().text_size(px(11.)).text_color(gpui_kit::white()).child("✓")))
+            .when(isaretli, |d| d.child(div().text_size(px(10.)).text_color(gpui_kit::white()).child("✓")))
             .when_some(m, |d, m| d.on_click(self.tik(m)))
     }
 
@@ -703,20 +713,20 @@ impl Pencere {
 
     fn balon(&self, r: &R, b: &Balon) -> impl IntoElement {
         let id = b.id;
-        let mut govde = div().flex().flex_col().gap_1p5();
+        let mut govde = div().flex().flex_col().gap_0p5();
         for (k, s) in b.govde.iter().enumerate() {
             let e: AnyElement = match s {
                 Satir::Baslik(v) => div()
-                    .text_size(px(16.))
+                    .text_size(px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(vurgulu(r, v, false))
                     .into_any_element(),
-                Satir::Duz(v) => div().text_size(px(15.)).child(vurgulu(r, v, false)).into_any_element(),
+                Satir::Duz(v) => div().text_size(px(14.)).child(vurgulu(r, v, false)).into_any_element(),
                 Satir::Bolum { seviye, metin } => div()
                     .text_size(px(match seviye {
-                        1 => 18.,
-                        2 => 16.5,
-                        _ => 15.5,
+                        1 => 17.,
+                        2 => 15.5,
+                        _ => 14.5,
                     }))
                     .font_weight(if *seviye == 1 { FontWeight::BOLD } else { FontWeight::SEMIBOLD })
                     .child(vurgulu(r, metin, false))
@@ -727,7 +737,7 @@ impl Pencere {
                     .border_l_2()
                     .border_color(r.soluk.opacity(0.5))
                     .pl_2p5()
-                    .text_size(px(15.))
+                    .text_size(px(14.))
                     .text_color(r.soluk)
                     .child(vurgulu(r, v, false))
                     .into_any_element(),
@@ -748,8 +758,8 @@ impl Pencere {
                                     .flex_1()
                                     .min_w_0()
                                     .px_2()
-                                    .py_1()
-                                    .text_size(px(13.))
+                                    .py_0p5()
+                                    .text_size(px(12.))
                                     .when(j > 0, |d| d.border_l_1().border_color(r.kenar))
                                     .child(vurgulu(r, h, false))
                             }))
@@ -760,14 +770,14 @@ impl Pencere {
                     .items_center()
                     .gap_2()
                     .child(self.yuvarlak(r, ("md", k), *yapildi, Some(M::Isaret(id, *no))))
-                    .child(div().text_size(px(15.)).flex_1().min_w_0().child(vurgulu(r, metin, *yapildi)))
+                    .child(div().text_size(px(14.)).flex_1().min_w_0().child(vurgulu(r, metin, *yapildi)))
                     .into_any_element(),
                 Satir::Kod(kod) => kutu(r)
                     .flex_col()
                     .gap_1()
                     .p_2()
                     .child(div().flex().justify_end().child(self.dugme(r, ("kk", k), "Kopyala", M::Kopya(kod.clone()))))
-                    .child(div().font_family("Menlo").text_size(px(13.)).child(kod.clone()))
+                    .child(div().font_family("Menlo").text_size(px(12.)).child(kod.clone()))
                     .into_any_element(),
                 Satir::Baglanti(u) => satir_kutusu(r)
                     .child(div().text_size(px(12.)).child("🔗"))
@@ -776,7 +786,7 @@ impl Pencere {
                             .id(("bg", k))
                             .flex_1()
                             .min_w_0()
-                            .text_size(px(14.))
+                            .text_size(px(13.))
                             .text_color(r.mavi)
                             .cursor_pointer()
                             .child(u.clone())
@@ -785,8 +795,8 @@ impl Pencere {
                     .child(self.dugme(r, ("bk", k), "Kopyala", M::Kopya(u.clone())))
                     .into_any_element(),
                 Satir::Gizli { etiket, gosterilen, ham, acik, no } => satir_kutusu(r)
-                    .when(!etiket.is_empty(), |d| d.child(metin_soluk(r, format!("{etiket}:"), 13.)))
-                    .child(div().flex_1().min_w_0().font_family("Menlo").text_size(px(13.)).child(gosterilen.clone()))
+                    .when(!etiket.is_empty(), |d| d.child(metin_soluk(r, format!("{etiket}:"), 12.)))
+                    .child(div().flex_1().min_w_0().font_family("Menlo").text_size(px(12.)).child(gosterilen.clone()))
                     .child(self.dugme(r, ("gs", *no), if *acik { "Gizle" } else { "Göster" }, M::Goster(id, *no)))
                     .when(*acik, |d| d.child(self.dugme(r, ("gk", *no), "Kopyala", M::Kopya(ham.clone()))))
                     .into_any_element(),
@@ -794,6 +804,26 @@ impl Pencere {
             govde = govde.child(e);
         }
         let mut alt = div().flex().items_center().justify_end().gap_1p5();
+        let devami = match b.katla {
+            Katlama::Yok => None,
+            Katlama::Katli(_) => Some("devamı"),
+            Katlama::Acik => Some("daralt"),
+        };
+        if let Some(e) = devami {
+            let soluk = r.soluk;
+            alt = alt
+                .child(
+                    div()
+                        .id(("devami", id as usize))
+                        .text_size(px(11.))
+                        .text_color(soluk)
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.7))
+                        .child(e)
+                        .on_click(self.tik_dur(M::Devami(id))),
+                )
+                .child(div().flex_1());
+        }
         if let Some(s) = &b.sayac {
             alt = alt.child(metin_soluk(r, s.clone(), 11.));
         }
@@ -808,19 +838,15 @@ impl Pencere {
         }
         alt = alt.child(metin_soluk(r, b.saat.clone(), 11.));
         let kart = b.genis;
-        // Biçimli ya da uzun not pencereye yayılır; kısa liste ve kod sabit genişlikte kalır.
-        let yayil = kart
-            && (b.govde.len() > 8
-                || b.govde.iter().any(|s| {
-                    matches!(s, Satir::Tablo(_) | Satir::Bolum { .. } | Satir::Alinti(_) | Satir::Imli { .. } | Satir::Numarali { .. })
-                }));
+        // Biçimli ya da uzun not pencereye yayılır; kısa liste ve kod sabit genişlikte kalır (katlama genişliği oynatmaz).
+        let yayil = kart && b.yayil;
         div()
             .id(("balon", id as usize))
             .flex()
             .flex_col()
-            .gap_1p5()
-            .px_3p5()
-            .py_2p5()
+            .gap_0p5()
+            .px_2p5()
+            .py_1p5()
             .rounded_2xl()
             .min_w_0()
             // Kısa düz not içerik kadar kalır, tavanı pencereyle orantılıdır; biçimli not kapsayıcının %85'ine yayılır
@@ -1181,7 +1207,7 @@ impl Pencere {
             govde = govde.child(c);
         }
         // Akış
-        let mut akis = div().flex().flex_col().gap_2().py_2();
+        let mut akis = div().flex().flex_col().gap_1().py_1();
         for o in &a.ogeler {
             akis = match o {
                 Oge::DahaEski(m) => akis.child(
@@ -1195,12 +1221,12 @@ impl Pencere {
                         .child(m.clone())
                         .on_click(self.tik(M::DahaEski)),
                 ),
-                Oge::Gun(g) => akis.child(div().flex().justify_center().py_1p5().child(
-                    div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(r.soluk).child(g.clone()),
+                Oge::Gun(g) => akis.child(div().flex().justify_center().py_0p5().child(
+                    div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(r.soluk).child(g.clone()),
                 )),
                 Oge::Not { balon, ip } => {
                     let mut s =
-                        div().flex().flex_col().gap_1().child(div().flex().justify_end().child(self.balon(r, balon)));
+                        div().flex().flex_col().gap_0p5().child(div().flex().justify_end().child(self.balon(r, balon)));
                     if let Some(ip) = ip {
                         s = s.child(
                             div()

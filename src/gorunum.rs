@@ -54,12 +54,47 @@ pub enum Satir {
     },
 }
 
+/// Uzun notun katlanma durumu; yalnız çizimi keser (kopyalama, düzenleme, gizli değerler değişmez).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Katlama {
+    /// Kısa not, seçili/düzenlenen not ya da eşleşmesi katlı kısımda kalacak not: tam görünür, bağlantı yok.
+    #[default]
+    Yok,
+    /// İlk satırlar çizilir, `govde` zaten kesilmiştir; alan gizli kalan görünen satır sayısıdır ("devamı" açar).
+    Katli(usize),
+    /// Kullanıcı açtı ("daralt" kapatır).
+    Acik,
+}
+
+/// Balonun görünen satır sayısı: tablo her satırıyla, kod bloğu her satırıyla sayılır; sarılan uzun satır tek satırdır.
+pub fn satir_olcusu(s: &Satir) -> usize {
+    match s {
+        Satir::Tablo(t) => t.len().max(1),
+        Satir::Kod(k) => k.lines().count().max(1),
+        _ => 1,
+    }
+}
+
+/// Biçimli ya da uzun not pencereye yayılır; kısa liste ve kod sabit genişlikte kalır.
+pub fn yayilir(govde: &[Satir]) -> bool {
+    govde.len() > 8
+        || govde.iter().any(|s| {
+            matches!(
+                s,
+                Satir::Tablo(_) | Satir::Bolum { .. } | Satir::Alinti(_) | Satir::Imli { .. } | Satir::Numarali { .. }
+            )
+        })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Balon {
     pub id: i64,
     pub secili: bool,
     /// Liste, kod, tablo ya da uzun not: beyaz kart; kullanılabilir genişliğe yayılır (kısa düz not içerik kadar kalır).
     pub genis: bool,
+    /// Kart pencerenin geniş kısmına yayılır (katlanmadan önceki gövdeye göre; katlama genişliği oynatmaz).
+    pub yayil: bool,
+    pub katla: Katlama,
     pub govde: Vec<Satir>,
     pub sayac: Option<String>,
     pub kat: Option<String>,
@@ -398,6 +433,11 @@ impl Balon {
                     o.push((if *acik { "Gizle" } else { "Göster" }).into());
                 }
             }
+        }
+        match self.katla {
+            Katlama::Yok => {}
+            Katlama::Katli(_) => o.push("devamı".into()),
+            Katlama::Acik => o.push("daralt".into()),
         }
         o.extend(self.sayac.clone());
         o.extend(self.kat.clone());

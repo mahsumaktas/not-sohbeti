@@ -64,6 +64,8 @@ pub enum M {
     Dondur(i64),
     Isaret(i64, usize),
     Goster(i64, usize),
+    /// Uzun notun "devamı" / "daralt" bağlantısı: katlı notu açar, açık notu katlar.
+    Devami(i64),
     Kopya(String),
     Ac(String),
     Zil,
@@ -425,6 +427,8 @@ pub struct U {
     koyu: bool,
     tema_zorla: Option<bool>,
     goster: HashSet<(i64, usize)>,
+    /// Elle açılmış uzun notlar; kalıcı değildir, uygulama açılınca hepsi katlıdır.
+    acik_notlar: HashSet<i64>,
     /// Sonucu beklenen tek kimlik sorusu: başka, tekrar eden ya da pencere kapandıktan sonra gelen yanıt işlenmez.
     dogrula: Option<(i64, usize)>,
     yedek_bekle: Option<PathBuf>,
@@ -454,7 +458,11 @@ fn acik_maddeler(b: &mut gorunum::Balon) {
     use gorunum::Satir;
     b.govde.retain(|s| matches!(s, Satir::Baslik(_) | Satir::Bolum { .. } | Satir::Madde { yapildi: false, .. }));
     b.genis = true;
+    b.yayil = gorunum::yayilir(&b.govde);
 }
+
+/// Uzun notu katlama sınırı: bu kadar görünen satırdan (bkz. `gorunum::satir_olcusu`) uzun not katlanabilir.
+pub const KATLA_SATIR: usize = 5;
 
 fn kisalt(s: &str, n: usize) -> String {
     let ilk = s.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
@@ -490,6 +498,7 @@ impl U {
             koyu: true,
             tema_zorla: None,
             goster: HashSet::new(),
+            acik_notlar: HashSet::new(),
             dogrula: None,
             yedek_bekle: None,
             zeka_son: zeka.metin(),
@@ -1673,6 +1682,11 @@ impl U {
             M::Isaret(id, no) => {
                 self.degistir(id, |n| n.metin = parca::isaretle(&n.metin, no));
             }
+            M::Devami(id) => {
+                if !self.acik_notlar.remove(&id) {
+                    self.acik_notlar.insert(id);
+                }
+            }
             M::Goster(id, no) => {
                 // Göstermek kimlik ister; gizlemek istemez. Notun kilidi kapanınca satır izinleri ve açık düzenlemesi de
                 // kilitlenir.
@@ -1955,6 +1969,8 @@ impl U {
             id,
             secili: self.secili == Some(id),
             genis: !kilitli && (toplam > 0 || n.metin.contains("```") || n.metin.lines().count() > 3 || bicimli),
+            yayil: gorunum::yayilir(&govde),
+            katla: gorunum::Katlama::Yok,
             govde,
             sayac: (toplam > 0).then(|| format!("{yapilan}/{toplam} tamamlandı ·")),
             kat: (kat_goster || self.kat == TUMU).then(|| format!("#{} ·", n.kat)),
@@ -1962,6 +1978,57 @@ impl U {
             sabit: n.sabit,
             saat: parca::saat(id),
         }
+    }
+
+    /// Uzun notu keser: gövde `KATLA_SATIR` görünen satırdan uzunsa ilk parçalar kalır (bir parça bölünmez, ilki hep
+    /// kalır). Seçili, düzenlenen, elle açılmış not ve eşleşmesi gizli kalacak kısımda olan not katlanmaz. Yalnız
+    /// çizimi keser: sayaç, kopyalanan metin ve gizli değerler tam gövdeden gelir.
+    fn katla(&self, b: &mut gorunum::Balon, vurgu: &[String]) {
+        use gorunum::{Katlama, Satir, satir_olcusu};
+        let toplam: usize = b.govde.iter().map(satir_olcusu).sum();
+        if toplam <= KATLA_SATIR {
+            return;
+        }
+        // `tutulan` kalan parçaların satır toplamı, `kalan` parça sayısıdır.
+        let (mut tutulan, mut kalan) = (0, 0);
+        for s in &b.govde {
+            let o = satir_olcusu(s);
+            if kalan > 0 && tutulan + o > KATLA_SATIR {
+                break;
+            }
+            tutulan += o;
+            kalan += 1;
+        }
+        let gizli = toplam - tutulan;
+        if gizli == 0 {
+            return;
+        }
+        let zorunlu_acik = self.secili == Some(b.id) || self.duzen == Some(b.id);
+        if zorunlu_acik {
+            return;
+        }
+        if self.acik_notlar.contains(&b.id) {
+            b.katla = Katlama::Acik;
+            return;
+        }
+        let eslesir = |v: &gorunum::Vurgulu| !v.vurgu.is_empty();
+        let gizlide_eslesme = b.govde[kalan..].iter().any(|s| match s {
+            Satir::Baslik(v)
+            | Satir::Duz(v)
+            | Satir::Madde { metin: v, .. }
+            | Satir::Bolum { metin: v, .. }
+            | Satir::Imli { metin: v, .. }
+            | Satir::Numarali { metin: v, .. }
+            | Satir::Alinti(v) => eslesir(v),
+            Satir::Tablo(t) => t.iter().flatten().any(eslesir),
+            Satir::Kod(k) | Satir::Baglanti(k) => !araliklar(k, vurgu).is_empty(),
+            Satir::Gizli { .. } => false,
+        });
+        if gizlide_eslesme {
+            return;
+        }
+        b.govde.truncate(kalan);
+        b.katla = Katlama::Katli(gizli);
     }
 
     fn rozet(&self) -> Option<gorunum::RozetG> {
@@ -2253,6 +2320,7 @@ impl U {
             if akilli == Some(Akilli::Acik) {
                 acik_maddeler(&mut balon);
             }
+            self.katla(&mut balon, &vurgu);
             ogeler.push(Oge::Not { balon, ip });
         }
         if gizli > 0 && sonraki {
