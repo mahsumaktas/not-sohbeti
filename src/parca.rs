@@ -64,7 +64,9 @@ fn gizli(l: &str) -> Option<(&str, &str)> {
         return Some(("", l.trim()));
     }
     l.match_indices(':').find_map(|(i, _)| {
-        let (e, d) = (&l[..i], l[i + 1..].trim());
+        // Yapıştırılan biçim işaretleri (`**Şifre:** abc`, `` `abc` ``, tablo çizgisi) değere ve etikete girmez.
+        let isaret = |c: char| c.is_whitespace() || matches!(c, '*' | '_' | '`' | '|');
+        let (e, d) = (l[..i].trim_matches(isaret), l[i + 1..].trim_matches(isaret));
         let s = crate::sade(e);
         let etiketli = s.split(|c: char| !c.is_alphanumeric()).any(|w| GIZLI_ETIKET.iter().any(|g| w.starts_with(g)));
         (etiketli && !d.is_empty()).then_some((e, d))

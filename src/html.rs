@@ -285,6 +285,16 @@ fn tablo(n: &Handle, bag: Bag, c: &mut Cikti) {
     if sutun == 0 {
         return;
     }
+    // Düzen tablosu (e-posta, fatura): tek sütun ya da hücrede paragraf, liste, iç tablo. Hücreler sırayla blok
+    // olarak yazılır; satır sonları korunur.
+    if sutun == 1 || trler.iter().any(|tr| bloklu(tr, 0)) {
+        for tr in &trler {
+            for h in tr.children.borrow().iter().filter(|h| matches!(ad(h).as_deref(), Some("td" | "th"))) {
+                cocuklar(h, bag, c);
+            }
+        }
+        return;
+    }
     c.bos();
     for (i, mut s) in satirlar.into_iter().enumerate() {
         s.resize(sutun, String::new());
@@ -294,6 +304,28 @@ fn tablo(n: &Handle, bag: Bag, c: &mut Cikti) {
         }
     }
     c.bos();
+}
+
+/// Hücrede birden çok paragraf ya da liste, iç tablo, alıntı, kod bloğu var mı (`n` satırın altındaki her şey).
+fn bloklu(n: &Handle, mut p: usize) -> bool {
+    fn say(n: &Handle, p: &mut usize) -> bool {
+        n.children.borrow().iter().any(|ch| match ad(ch).as_deref() {
+            Some("table" | "ul" | "ol" | "blockquote" | "pre") => true,
+            Some("p" | "div" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
+                *p += 1;
+                *p > 1 || say(ch, p)
+            }
+            _ => say(ch, p),
+        })
+    }
+    n.children
+        .borrow()
+        .iter()
+        .filter(|h| matches!(ad(h).as_deref(), Some("td" | "th")))
+        .any(|h| {
+            p = 0;
+            say(h, &mut p)
+        })
 }
 
 /// `pre` içeriği: boşluklar olduğu gibi, `<br>` satır sonu.

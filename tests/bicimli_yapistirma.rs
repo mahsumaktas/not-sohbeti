@@ -133,3 +133,25 @@ fn balon_bicimli_cizilir() {
     let d = u.defter.as_ref().unwrap_or_else(|e| unreachable!("{e}"));
     assert!(d.notlar.values().any(|n| n.metin.starts_with("## Rapor & Özet") && n.metin.contains("|---|---|")));
 }
+
+#[test]
+fn yapistirilan_gizli_deger_isaretsiz_kalir() {
+    for (html, deger) in [
+        ("<p><b>Şifre:</b> abc123</p>", "abc123"),
+        ("<p>parola: <code>xyz789</code></p>", "xyz789"),
+    ] {
+        let md = html_md(html);
+        let s = parca::coz(&md);
+        assert!(
+            s.iter().any(|x| matches!(x, Satir::Gizli { deger: d, .. } if *d == deger)),
+            "{md:?} -> {s:?}"
+        );
+    }
+}
+
+#[test]
+fn duzen_tablosu_paragraflari_korur() {
+    let md = html_md("<table><tr><td><p>Merhaba,</p><p>Toplantı yarın.</p></td></tr></table>");
+    assert!(!md.contains('|'), "{md:?}");
+    assert!(md.lines().any(|l| l == "Merhaba,") && md.lines().any(|l| l == "Toplantı yarın."), "{md:?}");
+}
