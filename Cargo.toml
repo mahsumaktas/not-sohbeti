@@ -24,12 +24,14 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 ] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std", "NSStatusBar", "NSStatusItem", "NSStatusBarButton", "NSButton", "NSControl", "NSMenu", "NSMenuItem",
-    "NSResponder", "NSView",
+    "NSResponder", "NSView", "NSPasteboard",
 ] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "LAPublicDefines"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = [
     "std", "block2", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSound", "UNNotificationTrigger",
 ] }
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
 futures = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]

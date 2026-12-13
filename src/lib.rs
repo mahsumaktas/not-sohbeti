@@ -10,6 +10,7 @@ mod bildirim;
 mod cekirdek;
 pub mod ekran;
 pub mod gorunum;
+pub mod html;
 pub mod parca;
 pub mod sistem;
 pub mod zeka;

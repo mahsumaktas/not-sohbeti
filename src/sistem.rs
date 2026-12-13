@@ -13,7 +13,7 @@ use objc2::{
     runtime::{AnyObject, Bool, NSObject, Sel},
     sel,
 };
-use objc2_app_kit::{NSMenu, NSMenuItem, NSStatusBar, NSStatusItem};
+use objc2_app_kit::{NSMenu, NSMenuItem, NSPasteboard, NSStatusBar, NSStatusItem};
 use objc2_foundation::{NSError, NSString};
 use objc2_local_authentication::LAPolicy;
 use std::sync::{Mutex, OnceLock};
@@ -187,6 +187,20 @@ pub fn dogrula(neden: &str) -> futures::channel::oneshot::Receiver<bool> {
     });
     baglam.degerlendir(politika, &NSString::from_str(neden), &yanit);
     rx
+}
+
+// ---------------------------------------------------------------- Pano (HTML)
+
+/// Genel panodaki HTML (`public.html`); yoksa `None`.
+pub fn pano_html() -> Option<String> {
+    let t = NSPasteboard::generalPasteboard().stringForType(&NSString::from_str("public.html"))?;
+    Some(t.to_string())
+}
+
+/// Panoda biçimli (tablo, başlık, liste, alıntı, kalın) HTML varsa Markdown'ı; yoksa `None` (düz metin yapıştırılır).
+pub fn pano_markdown() -> Option<String> {
+    let h = pano_html().filter(|h| crate::html::yapisal(h))?;
+    Some(crate::html::html_md(&h)).filter(|m| !m.is_empty())
 }
 
 #[cfg(test)]

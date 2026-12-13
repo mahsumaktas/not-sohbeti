@@ -205,7 +205,7 @@ impl Durum {
                     .detach();
                 }
                 Etki::PanoOku => {
-                    let t = cx.read_from_clipboard().and_then(|p| p.text());
+                    let t = sistem::pano_markdown().or_else(|| cx.read_from_clipboard().and_then(|p| p.text()));
                     self.gonder(M::Pano(t), cx);
                 }
                 Etki::Menu(satirlar) => {
@@ -600,6 +600,17 @@ fn sayi_hapi(r: &R, s: impl Into<SharedString>) -> Div {
     div().px_1p5().rounded_full().bg(r.soluk.opacity(0.18)).text_color(r.soluk).text_size(px(10.)).child(s.into())
 }
 
+/// Kutusuz madde satırı: `imi` nokta ya da numara; iç içe maddeler `girinti` kadar içeriden başlar.
+fn madde_satiri(r: &R, girinti: usize, imi: String, metin: &Vurgulu) -> AnyElement {
+    div()
+        .flex()
+        .gap_2()
+        .pl(px(16. * girinti as f32))
+        .child(div().min_w(px(14.)).flex_none().text_size(px(15.)).text_color(r.soluk).child(imi))
+        .child(div().text_size(px(15.)).flex_1().min_w_0().child(vurgulu(r, metin, false)))
+        .into_any_element()
+}
+
 fn kutu_serit(r: &R) -> Div {
     div().flex().items_center().gap_2().px_3().py_1p5().rounded_lg().bg(r.bolum)
 }
@@ -614,18 +625,26 @@ fn vurgulu(r: &R, v: &Vurgulu, cizik: bool) -> StyledText {
     } else {
         HighlightStyle::default()
     };
-    let mut parcalar: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
-    let mut i = 0;
-    for a in v.vurgu.iter().filter(|a| a.start < a.end && a.end <= v.metin.len()) {
-        if a.start > i && cizik {
-            parcalar.push((i..a.start, taban));
-        }
-        parcalar.push((a.clone(), HighlightStyle { background_color: Some(r.vurgu), ..taban }));
-        i = a.end;
-    }
-    if cizik && i < v.metin.len() {
-        parcalar.push((i..v.metin.len(), taban));
-    }
+    let gecerli = |a: &&std::ops::Range<usize>| a.start < a.end && a.end <= v.metin.len();
+    // Vurgu ve kalın aralıkları kesişebilir: sınırlardan parçalara bölünür, her parça kendi biçimini taşır.
+    let mut sinir: Vec<usize> = [0, v.metin.len()].into();
+    sinir.extend(v.vurgu.iter().chain(&v.kalin).filter(gecerli).flat_map(|a| [a.start, a.end]));
+    sinir.sort_unstable();
+    sinir.dedup();
+    let icinde = |l: &[std::ops::Range<usize>], a: usize| l.iter().filter(gecerli).any(|x| x.start <= a && a < x.end);
+    let parcalar: Vec<(std::ops::Range<usize>, HighlightStyle)> = sinir
+        .windows(2)
+        .filter_map(|w| {
+            let mut st = if cizik { taban } else { HighlightStyle::default() };
+            if icinde(&v.vurgu, w[0]) {
+                st.background_color = Some(r.vurgu);
+            }
+            if icinde(&v.kalin, w[0]) {
+                st.font_weight = Some(FontWeight::BOLD);
+            }
+            (st != HighlightStyle::default()).then_some((w[0]..w[1], st))
+        })
+        .collect();
     StyledText::new(v.metin.clone()).with_highlights(parcalar)
 }
 
@@ -693,6 +712,49 @@ impl Pencere {
                     .child(vurgulu(r, v, false))
                     .into_any_element(),
                 Satir::Duz(v) => div().text_size(px(15.)).child(vurgulu(r, v, false)).into_any_element(),
+                Satir::Bolum { seviye, metin } => div()
+                    .text_size(px(match seviye {
+                        1 => 18.,
+                        2 => 16.5,
+                        _ => 15.5,
+                    }))
+                    .font_weight(if *seviye == 1 { FontWeight::BOLD } else { FontWeight::SEMIBOLD })
+                    .child(vurgulu(r, metin, false))
+                    .into_any_element(),
+                Satir::Imli { girinti, metin } => madde_satiri(r, *girinti, "•".into(), metin),
+                Satir::Numarali { girinti, no, metin } => madde_satiri(r, *girinti, format!("{no}."), metin),
+                Satir::Alinti(v) => div()
+                    .border_l_2()
+                    .border_color(r.soluk.opacity(0.5))
+                    .pl_2p5()
+                    .text_size(px(15.))
+                    .text_color(r.soluk)
+                    .child(vurgulu(r, v, false))
+                    .into_any_element(),
+                Satir::Tablo(satirlar) => div()
+                    .flex()
+                    .flex_col()
+                    .border_1()
+                    .border_color(r.kenar)
+                    .rounded_md()
+                    .overflow_hidden()
+                    .children(satirlar.iter().enumerate().map(|(i, s)| {
+                        div()
+                            .flex()
+                            .when(i > 0, |d| d.border_t_1().border_color(r.kenar))
+                            .when(i == 0, |d| d.bg(r.bolum).font_weight(FontWeight::SEMIBOLD))
+                            .children(s.iter().enumerate().map(|(j, h)| {
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .px_2()
+                                    .py_1()
+                                    .text_size(px(13.))
+                                    .when(j > 0, |d| d.border_l_1().border_color(r.kenar))
+                                    .child(vurgulu(r, h, false))
+                            }))
+                    }))
+                    .into_any_element(),
                 Satir::Madde { yapildi, metin, no } => div()
                     .flex()
                     .items_center()
@@ -945,7 +1007,15 @@ impl Pencere {
                         .min_w_0()
                         .py_1()
                         .text_size(px(15.))
-                        .child(Textarea::new(&self.giris).appearance(false).bordered(false)),
+                        .child(Textarea::new(&self.giris).appearance(false).bordered(false).on_paste({
+                            let giris = self.giris.clone();
+                            // Panoda biçimli HTML varsa Markdown olarak girilir (seçimin yerine); yoksa düz yapıştırma.
+                            move |_, window, cx| {
+                                let Some(md) = sistem::pano_markdown() else { return false };
+                                giris.update(cx, |g, cx| g.replace(md, window, cx));
+                                true
+                            }
+                        })),
                 )
                 .child(sag),
         )

@@ -5,11 +5,13 @@ use crate::M;
 use crate::zeka::Saglayici;
 use std::ops::Range;
 
-/// Aranan sözcüklerin vurgulandığı düz metin: `vurgu` bayt aralıklarıdır.
+/// Aranan sözcüklerin vurgulandığı düz metin: `vurgu` ve `kalin` bayt aralıklarıdır (`metin` içinde; `**` işaretleri
+/// çıkarılmıştır).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Vurgulu {
     pub metin: String,
     pub vurgu: Vec<Range<usize>>,
+    pub kalin: Vec<Range<usize>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -24,6 +26,24 @@ pub enum Satir {
     },
     Kod(String),
     Baglanti(String),
+    /// `# Başlık`: `seviye` 1-6. Listeli notun ilk satırı olan `Baslik`ten ayrıdır.
+    Bolum {
+        seviye: u8,
+        metin: Vurgulu,
+    },
+    /// Kutusuz `- madde`; `girinti` iç içe düzey.
+    Imli {
+        girinti: usize,
+        metin: Vurgulu,
+    },
+    Numarali {
+        girinti: usize,
+        no: usize,
+        metin: Vurgulu,
+    },
+    Alinti(Vurgulu),
+    /// Satır satır hücreler; ilk satır başlıktır.
+    Tablo(Vec<Vec<Vurgulu>>),
     /// `gosterilen` maskeli ya da açık değerdir; `ham` kopyalanır.
     Gizli {
         etiket: String,
@@ -361,7 +381,14 @@ impl Balon {
     fn metinler(&self, o: &mut Vec<String>) {
         for s in &self.govde {
             match s {
-                Satir::Baslik(v) | Satir::Duz(v) | Satir::Madde { metin: v, .. } => Vurgulu::ekle(o, v),
+                Satir::Baslik(v)
+                | Satir::Duz(v)
+                | Satir::Madde { metin: v, .. }
+                | Satir::Bolum { metin: v, .. }
+                | Satir::Imli { metin: v, .. }
+                | Satir::Numarali { metin: v, .. }
+                | Satir::Alinti(v) => Vurgulu::ekle(o, v),
+                Satir::Tablo(satirlar) => satirlar.iter().flatten().for_each(|v| Vurgulu::ekle(o, v)),
                 Satir::Kod(k) | Satir::Baglanti(k) => o.push(k.clone()),
                 Satir::Gizli { etiket, gosterilen, acik, .. } => {
                     o.extend((!etiket.is_empty()).then(|| format!("{etiket}:")));

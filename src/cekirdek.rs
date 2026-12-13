@@ -450,7 +450,7 @@ pub struct U {
 /// `?acik`: notun yalnız başlığı ve işaretsiz maddeleri kalır; hangi nottan geldiği başlık, kategori ve saatle belli olur.
 fn acik_maddeler(b: &mut gorunum::Balon) {
     use gorunum::Satir;
-    b.govde.retain(|s| matches!(s, Satir::Baslik(_) | Satir::Madde { yapildi: false, .. }));
+    b.govde.retain(|s| matches!(s, Satir::Baslik(_) | Satir::Bolum { .. } | Satir::Madde { yapildi: false, .. }));
     b.genis = true;
 }
 
@@ -1862,11 +1862,11 @@ impl U {
 
     // ------------------------------------------------------------ Görünüm bilgisi
 
+    /// `**kalın**` işaretleri çıkarılır; arama vurgusu gösterilen metinde aranır, aralıklar ona göredir.
     fn vurgulu(metin: &str, kelimeler: &[String]) -> gorunum::Vurgulu {
-        gorunum::Vurgulu {
-            metin: metin.to_owned(),
-            vurgu: araliklar(metin, kelimeler).into_iter().map(|(a, b)| a..b).collect(),
-        }
+        let (metin, kalin) = parca::kalin_ayir(metin);
+        let vurgu = araliklar(&metin, kelimeler).into_iter().map(|(a, b)| a..b).collect();
+        gorunum::Vurgulu { metin, vurgu, kalin }
     }
 
     fn balon(&self, id: i64, n: &Not, vurgu: &[String], kat_goster: bool) -> gorunum::Balon {
@@ -1875,6 +1875,7 @@ impl U {
         let acik_metin = self.cikis(id, n, true);
         let parcalar = if acik_metin.is_some() { parca::coz(&n.metin) } else { Vec::new() };
         let (yapilan, toplam) = parca::say(&parcalar);
+        let bicimli = parcalar.iter().any(|p| matches!(p, parca::Satir::Tablo(_) | parca::Satir::Baslik { .. }));
         let mut govde: Vec<Satir> = parcalar
             .into_iter()
             .enumerate()
@@ -1886,6 +1887,19 @@ impl U {
                 }
                 parca::Satir::Kod(k) => Satir::Kod(k),
                 parca::Satir::Baglanti(u) => Satir::Baglanti(u.to_owned()),
+                parca::Satir::Baslik { seviye, metin } => {
+                    Satir::Bolum { seviye, metin: Self::vurgulu(metin, vurgu) }
+                }
+                parca::Satir::Imli { girinti, metin } => {
+                    Satir::Imli { girinti, metin: Self::vurgulu(metin, vurgu) }
+                }
+                parca::Satir::Numarali { girinti, no, metin } => {
+                    Satir::Numarali { girinti, no, metin: Self::vurgulu(metin, vurgu) }
+                }
+                parca::Satir::Alinti(m) => Satir::Alinti(Self::vurgulu(m, vurgu)),
+                parca::Satir::Tablo(satirlar) => Satir::Tablo(
+                    satirlar.iter().map(|s| s.iter().map(|h| Self::vurgulu(h, vurgu)).collect()).collect(),
+                ),
                 parca::Satir::Gizli { etiket, deger, no } => {
                     let acik = self.goster.contains(&(id, no));
                     Satir::Gizli {
@@ -1909,7 +1923,7 @@ impl U {
         gorunum::Balon {
             id,
             secili: self.secili == Some(id),
-            genis: !kilitli && (toplam > 0 || n.metin.contains("```") || n.metin.lines().count() > 3),
+            genis: !kilitli && (toplam > 0 || n.metin.contains("```") || n.metin.lines().count() > 3 || bicimli),
             govde,
             sayac: (toplam > 0).then(|| format!("{yapilan}/{toplam} tamamlandı ·")),
             kat: (kat_goster || self.kat == TUMU).then(|| format!("#{} ·", n.kat)),
@@ -1955,6 +1969,15 @@ impl U {
                                     ListeOgesi::Madde(m.to_owned())
                                 }
                                 parca::Satir::Kod(k) => ListeOgesi::Madde(k),
+                                parca::Satir::Baslik { metin: m, .. } | parca::Satir::Alinti(m) => {
+                                    ListeOgesi::Baslik(m.to_owned())
+                                }
+                                parca::Satir::Imli { metin: m, .. } | parca::Satir::Numarali { metin: m, .. } => {
+                                    ListeOgesi::Madde(m.to_owned())
+                                }
+                                parca::Satir::Tablo(t) => ListeOgesi::Baslik(
+                                    t.iter().map(|s| s.join(" | ")).collect::<Vec<_>>().join(" / "),
+                                ),
                                 parca::Satir::Gizli { etiket, .. } => ListeOgesi::Madde(format!("{etiket}: [gizli]")),
                             })
                             .collect(),

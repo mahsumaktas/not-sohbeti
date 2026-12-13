@@ -1,4 +1,5 @@
-//! Not metninin parçaları: işaretlenebilir madde, kod, bağlantı, gizli değer. Ayrıca hatırlatma zamanı ve gün adları.
+//! Not metninin parçaları: işaretlenebilir madde, kod, bağlantı, gizli değer, başlık, imli ve numaralı madde, alıntı,
+//! tablo. Ayrıca hatırlatma zamanı ve gün adları. Metin düz Markdown saklanır; biçim yalnız burada yorumlanır.
 
 use jiff::{Span, Timestamp, ToSpan, ZonedDateTime, civil, tz::TimeZone};
 use std::borrow::Cow;
@@ -20,6 +21,16 @@ pub enum Satir<'a> {
         deger: &'a str,
         no: usize,
     },
+    /// `# Başlık`, `## Alt başlık`: `seviye` 1-6.
+    Baslik { seviye: u8, metin: &'a str },
+    /// `- madde`, `* madde`, `• madde` (kutusuz); `girinti` her iki boşlukta bir artar.
+    Imli { girinti: usize, metin: &'a str },
+    /// `1. madde`; `no` yazılan numara.
+    Numarali { girinti: usize, no: usize, metin: &'a str },
+    /// `> alıntı`.
+    Alinti(&'a str),
+    /// Ardışık `|` satırları: satır satır hücreler; ilk satır başlıktır, ayraç satırı (`|---|`) yoktur.
+    Tablo(Vec<Vec<String>>),
 }
 
 /// `- [ ] süt`, `* [x] süt`, `[ ] süt`: (yapıldı mı, metin, kutunun bayt konumu).
@@ -60,12 +71,119 @@ fn gizli(l: &str) -> Option<(&str, &str)> {
     })
 }
 
+/// Satırın girinti düzeyi (iki boşluk ya da bir sekme = 1) ve girintisiz kalanı.
+fn girintisiz(l: &str) -> (usize, &str) {
+    let t = l.trim_start_matches([' ', '\t']);
+    let g: usize = l[..l.len() - t.len()].chars().map(|c| if c == '\t' { 2 } else { 1 }).sum();
+    (g / 2, t.trim_end())
+}
+
+/// Madde dışı biçimli satır: başlık, imli ya da numaralı madde, alıntı. Düz satırda `None`.
+fn bicim(l: &str) -> Option<Satir<'_>> {
+    let (girinti, t) = girintisiz(l);
+    let girinti = girinti.min(6);
+    if girinti == 0 {
+        let n = t.chars().take_while(|c| *c == '#').count();
+        if let Some(m) = t.get(n..).and_then(|r| r.strip_prefix(' ')).map(str::trim).filter(|m| !m.is_empty() && n <= 6) {
+            return Some(Satir::Baslik { seviye: n as u8, metin: m });
+        }
+        if t.starts_with('>') {
+            return Some(Satir::Alinti(t.trim_start_matches(['>', ' ']).trim_end()));
+        }
+    }
+    for im in ["- ", "* ", "• "] {
+        if let Some(m) = t.strip_prefix(im).map(str::trim).filter(|m| !m.is_empty()) {
+            return Some(Satir::Imli { girinti, metin: m });
+        }
+    }
+    let say = t.chars().take_while(char::is_ascii_digit).count();
+    if (1..=3).contains(&say)
+        && let Some(m) = t[say..].strip_prefix(". ").map(str::trim).filter(|m| !m.is_empty())
+    {
+        return Some(Satir::Numarali { girinti, no: t[..say].parse().ok()?, metin: m });
+    }
+    None
+}
+
+fn tablo_satiri(l: &str) -> bool {
+    let t = l.trim();
+    t.starts_with('|') && t.len() > 1 && t[1..].contains('|')
+}
+
+/// `| a | b |` satırının hücreleri; `\|` hücrede `|` olur.
+fn hucreler(l: &str) -> Vec<String> {
+    let t = l.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = if t.ends_with("\\|") { t } else { t.strip_suffix('|').unwrap_or(t) };
+    let (mut o, mut h, mut c) = (Vec::new(), String::new(), t.chars().peekable());
+    while let Some(k) = c.next() {
+        match k {
+            '\\' if c.peek() == Some(&'|') => {
+                h.push('|');
+                c.next();
+            }
+            '|' => o.push(std::mem::take(&mut h).trim().to_owned()),
+            _ => h.push(k),
+        }
+    }
+    o.push(h.trim().to_owned());
+    o
+}
+
+fn ayrac_satiri(h: &[String]) -> bool {
+    h.iter().all(|x| {
+        let x = x.trim_matches(':');
+        !x.is_empty() && x.chars().all(|c| c == '-')
+    })
+}
+
+/// Biriken `|` satırlarını tablo yapar; tek satır tablo olmaz (düz kalır).
+fn tablo_bitir<'a>(biriken: &mut Vec<&'a str>, o: &mut Vec<Satir<'a>>) {
+    let satirlar = std::mem::take(biriken);
+    let mut rows: Vec<Vec<String>> = satirlar.iter().map(|l| hucreler(l)).filter(|h| !ayrac_satiri(h)).collect();
+    if satirlar.len() < 2 || rows.is_empty() {
+        o.extend(satirlar.into_iter().map(Satir::Duz));
+        return;
+    }
+    let sutun = rows.iter().map(Vec::len).max().unwrap_or(0);
+    rows.iter_mut().for_each(|r| r.resize(sutun, String::new()));
+    o.push(Satir::Tablo(rows));
+}
+
+/// `**kalın**` işaretlerini kaldırır: (gösterilen metin, kalın bayt aralıkları). İşaret iç boşlukla başlamaz ya da
+/// bitmezse (`2 ** 3 ** 4`) olduğu gibi kalır.
+pub fn kalin_ayir(s: &str) -> (String, Vec<std::ops::Range<usize>>) {
+    if !s.contains("**") {
+        return (s.to_owned(), Vec::new());
+    }
+    let (mut metin, mut kalin, mut i) = (String::with_capacity(s.len()), Vec::new(), 0);
+    while i < s.len() {
+        let r = &s[i..];
+        let ic = r.strip_prefix("**").filter(|a| a.chars().next().is_some_and(|c| !c.is_whitespace()));
+        let kapan = ic.and_then(|a| {
+            a.match_indices("**").find(|(j, _)| *j > 0 && a[..*j].chars().next_back().is_some_and(|c| !c.is_whitespace()))
+        });
+        if let (Some(a), Some((j, _))) = (ic, kapan) {
+            kalin.push(metin.len()..metin.len() + j);
+            metin.push_str(&a[..j]);
+            i += 2 + j + 2;
+        } else {
+            let c = r.chars().next().unwrap_or_default();
+            metin.push(c);
+            i += c.len_utf8();
+        }
+    }
+    (metin, kalin)
+}
+
 pub fn coz(metin: &str) -> Vec<Satir<'_>> {
     let mut o = Vec::new();
     let mut kod: Option<Vec<&str>> = None;
+    let mut tablo: Vec<&str> = Vec::new();
     for (no, l) in metin.lines().enumerate() {
         // Gizlilik biçimden önce gelir: madde, kod ya da bağlantı satırındaki şifre de maskeli durur.
         if let Some((etiket, deger)) = gizli(l) {
+            tablo_bitir(&mut tablo, &mut o);
             if let Some(k) = kod.as_mut().filter(|k| !k.is_empty()) {
                 o.push(Satir::Kod(k.join("\n")));
                 k.clear();
@@ -74,6 +192,7 @@ pub fn coz(metin: &str) -> Vec<Satir<'_>> {
             continue;
         }
         if l.trim_start().starts_with("```") {
+            tablo_bitir(&mut tablo, &mut o);
             match kod.take() {
                 Some(k) if !k.is_empty() => o.push(Satir::Kod(k.join("\n"))),
                 Some(_) => {}
@@ -85,6 +204,11 @@ pub fn coz(metin: &str) -> Vec<Satir<'_>> {
             k.push(l);
             continue;
         }
+        if tablo_satiri(l) {
+            tablo.push(l);
+            continue;
+        }
+        tablo_bitir(&mut tablo, &mut o);
         let t = l.trim();
         o.push(if let Some((yapildi, metin, _)) = madde(l) {
             Satir::Madde { yapildi, metin, no }
@@ -92,10 +216,13 @@ pub fn coz(metin: &str) -> Vec<Satir<'_>> {
             Satir::Kod(k.into())
         } else if (t.starts_with("https://") || t.starts_with("http://")) && !t.contains(' ') {
             Satir::Baglanti(t)
+        } else if let Some(b) = bicim(l) {
+            b
         } else {
             Satir::Duz(l)
         });
     }
+    tablo_bitir(&mut tablo, &mut o);
     if let Some(k) = kod.filter(|k| !k.is_empty()) {
         o.push(Satir::Kod(k.join("\n")));
     }
